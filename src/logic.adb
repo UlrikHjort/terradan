@@ -1356,6 +1356,9 @@ package body Logic is
          return;
       end if;
       Change_Attitude (Old, P, -30);
+      if Old /= Barbarian and then P /= Barbarian then
+         Stat_Captures := Stat_Captures + 1;
+      end if;
       Loot := G.Players (Old).Gold * CR.Size
         / Integer'Max (1, Total_Citizens (Old));
       G.Players (Old).Gold := G.Players (Old).Gold - Loot;
@@ -1451,6 +1454,7 @@ package body Logic is
    begin
       AR.Moves := Integer'Max (0, AR.Moves - 3);
       AR.Order := No_Order;
+      Stat_Attacks := Stat_Attacks + 1;
       while AR.HP > 0 and then G.Units (D).HP > 0 loop
          if Rng.Uniform < P then
             G.Units (D).HP := G.Units (D).HP - FA;
@@ -1460,6 +1464,7 @@ package body Logic is
       end loop;
 
       if AR.HP > 0 then
+         Stat_Attack_Wins := Stat_Attack_Wins + 1;
          --  attacker won
          if not AR.Veteran and then Rng.Chance (50) then
             AR.Veteran := True;
@@ -2507,7 +2512,8 @@ package body Logic is
          if G.Turn mod 5 = 0 and then Q /= P then
             case PR.Relations (Q) is
                when Peace =>
-                  if PR.Attitude (Q) < 40 then
+                  --  aggressive rulers never fully trust their neighbours
+                  if PR.Attitude (Q) < 30 - 10 * PR.Aggression then
                      Change_Attitude (P, Q, 1);
                   end if;
                when War =>
@@ -2539,6 +2545,9 @@ package body Logic is
    begin
       if P = Q then
          return;
+      end if;
+      if Q /= Barbarian then
+         Stat_Wars := Stat_Wars + 1;
       end if;
       if Broken and then Q /= Barbarian then
          --  the victim is furious, everyone else trusts P less

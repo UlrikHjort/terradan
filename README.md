@@ -50,7 +50,11 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 * Synthesized sound effects (needs `paplay`, `pw-play` or `aplay`;
   toggle under Game menu) and simple unit pictograms.
 * Computer opponents that expand, improve terrain, build, research,
-  change government, defend and attack.
+  change government and defend. They gather armies near a target
+  city and storm it together (siege engines first), hunt raiders near
+  their cities, and give up hopeless sieges. Each AI has its own
+  temperament: some stay peaceful, others never stop eyeing their
+  neighbours.
 * Save/load with a file chooser, quick save/load and an autosave every
   5 turns, all in `~/.local/share/ada-civ/saves`.
 

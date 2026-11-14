@@ -562,7 +562,8 @@ package body AI is
             begin
                case PR.Relations (Q) is
                   when Peace =>
-                     if PR.Relation_Age (Q) > 20 and then A < 10
+                     if PR.Relation_Age (Q) > 20
+                       and then A < 15 + 10 * PR.Aggression
                        and then Strength (P) * 10 > Strength (Q) * 14
                        and then Close_To (P, Q, 14)
                        and then Rng.Chance
@@ -1796,6 +1797,248 @@ package body AI is
       return TX >= 0;
    end Find_Overseas_Target;
 
+   ------------------------------------------------------------------
+   --  Armies: gather near the target, then assault together
+   ------------------------------------------------------------------
+   function Is_Siege (K : Unit_Kind) return Boolean is
+     (K in Catapult | Cannon | Artillery);
+
+   --  Our attack-task units within R tiles of (X, Y).
+   function Group_Near (P : Player_Index; X, Y, R : Integer) return Natural is
+      N : Natural := 0;
+   begin
+      for V in Unit_Index loop
+         if G.Units (V).Alive and then G.Units (V).Owner = P
+           and then G.Units (V).Job = Task_Attack
+           and then G.Units (V).Carried_By = No_Unit
+           and then Dist (G.Units (V).X, G.Units (V).Y, X, Y) <= R
+         then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Group_Near;
+
+   --  Walk along the path towards (TX, TY) but stop once within Stop
+   --  tiles.  Returns False when no progress is possible.
+   function Approach (U : Unit_Id; TX, TY, Stop : Integer) return Boolean is
+      NX, NY : Integer;
+      R      : Move_Result;
+   begin
+      for Step in 1 .. 12 loop
+         exit when not G.Units (U).Alive or else G.Units (U).Moves <= 0;
+         exit when Dist (G.Units (U).X, G.Units (U).Y, TX, TY) <= Stop;
+         Paths.Flood (U, 2000, TX, TY);
+         if not Paths.First_Step (TX, TY, NX, NY) then
+            return False;
+         end if;
+         if Tile_Owner (NX, NY) /= No_Player
+           and then Tile_Owner (NX, NY) /= G.Units (U).Owner
+         then
+            return Step > 1;
+         end if;
+         R := Move (U, NX, NY);
+         if R = No_Moves then
+            exit;
+         elsif R /= Moved then
+            return Step > 1;
+         end if;
+      end loop;
+      return True;
+   end Approach;
+
+   --  Step next to the target onto the best defensive free tile.
+   function Close_In (U : Unit_Id; TX, TY : Integer) return Boolean is
+      UR     : Unit_Rec renames G.Units (U);
+      Best   : Integer := 0;
+      Best_V : Integer := -1;
+      R      : Move_Result;
+   begin
+      for D in 1 .. 8 loop
+         declare
+            NX : constant Integer := Wrap_X (UR.X + Dir_DX (D));
+            NY : constant Integer := UR.Y + Dir_DY (D);
+         begin
+            if On_Map (NY) and then Dist (NX, NY, TX, TY) = 1
+              and then G.Map (NX, NY).Terrain /= Ocean
+              and then (Tile_Owner (NX, NY) = No_Player
+                        or else Tile_Owner (NX, NY) = UR.Owner)
+            then
+               declare
+                  V : constant Integer :=
+                    Terrain_Table (G.Map (NX, NY).Terrain).Defense
+                    + (if G.Map (NX, NY).River then 25 else 0)
+                    + 10 * Units_On (NX, NY);   --  join the stack
+               begin
+                  if V > Best_V then
+                     Best_V := V;
+                     Best := D;
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      if Best = 0 then
+         return False;
+      end if;
+      R := Move (U, UR.X + Dir_DX (Best), UR.Y + Dir_DY (Best));
+      return R = Moved;
+   end Close_In;
+
+   --  Strike enemy units roaming near our cities.
+   function Hunt (U : Unit_Id) return Boolean is
+      UR     : Unit_Rec renames G.Units (U);
+      P      : constant Player_Index := UR.Owner;
+      Best   : Unit_Id := No_Unit;
+      Best_V : Float := 0.6;
+   begin
+      if Unit_Table (UR.Kind).Attack = 0
+        or else (City_At (UR.X, UR.Y) /= No_City
+                 and then Defenders_In (City_At (UR.X, UR.Y)) <= 1)
+      then
+         return False;
+      end if;
+      for E in Unit_Index loop
+         if G.Units (E).Alive and then At_War (P, G.Units (E).Owner)
+           and then G.Map (G.Units (E).X, G.Units (E).Y).Terrain /= Ocean
+           and then G.Map (G.Units (E).X, G.Units (E).Y).City = No_City
+           and then Dist (UR.X, UR.Y, G.Units (E).X, G.Units (E).Y) <= 3
+         then
+            declare
+               C : constant City_Id :=
+                 Nearest_City (P, G.Units (E).X, G.Units (E).Y);
+            begin
+               if C /= No_City
+                 and then Dist (G.Cities (C).X, G.Cities (C).Y,
+                                G.Units (E).X, G.Units (E).Y) <= 3
+               then
+                  declare
+                     D : constant Unit_Id :=
+                       Best_Defender (G.Units (E).X, G.Units (E).Y, U);
+                     V : constant Float := Win_Chance (U, D);
+                  begin
+                     if V > Best_V then
+                        Best_V := V;
+                        Best := E;
+                     end if;
+                  end;
+               end if;
+            end;
+         end if;
+      end loop;
+      if Best = No_Unit then
+         return False;
+      end if;
+      declare
+         EX : constant Integer := G.Units (Best).X;
+         EY : constant Integer := G.Units (Best).Y;
+      begin
+         if Dist (UR.X, UR.Y, EX, EY) > 1 then
+            if not Approach (U, EX, EY, 1) then
+               return False;
+            end if;
+         end if;
+         if G.Units (U).Alive and then G.Units (U).Moves > 0
+           and then Dist (UR.X, UR.Y, EX, EY) = 1
+         then
+            return Try_Attack_Adjacent (U, 0.55);
+         end if;
+         return True;
+      end;
+   end Hunt;
+
+   --  One step of a city assault.  Returns True when the unit is done.
+   function Assault (U : Unit_Id; TX, TY : Integer) return Boolean is
+      UR   : Unit_Rec renames G.Units (U);
+      P    : constant Player_Index := UR.Owner;
+      C    : constant City_Id := City_At (TX, TY);
+      Need : constant Natural :=
+        Natural'Min (6, 3 + (if C /= No_City then Defenders_In (C) / 2
+                             else 0)
+                        + (if C /= No_City
+                             and then Has_Building (C, City_Walls)
+                           then 1 else 0));
+      Ready : Boolean;
+      D    : constant Natural := Dist (UR.X, UR.Y, TX, TY);
+   begin
+      if UR.Target_X /= TX or else UR.Target_Y /= TY then
+         UR.Target_X := TX;
+         UR.Target_Y := TY;
+         UR.Wait_Turns := 0;
+      end if;
+      Ready := Group_Near (P, TX, TY, 2) >= Need or else UR.Wait_Turns > 6;
+      if D > 2 then
+         if not Approach (U, TX, TY, 2) then
+            Fortify (U);
+            return True;
+         end if;
+         return G.Units (U).Alive and then G.Units (U).Moves <= 0;
+      elsif D = 2 then
+         if not Ready then
+            UR.Wait_Turns := UR.Wait_Turns + 1;
+            Fortify (U);
+            return True;
+         end if;
+         if UR.Wait_Turns > 25 then
+            UR.Job := Task_None;
+            return True;
+         end if;
+         if not Close_In (U, TX, TY) then
+            if not Approach (U, TX, TY, 1) then
+               Fortify (U);
+               return True;
+            end if;
+         end if;
+         return not G.Units (U).Alive or else G.Units (U).Moves <= 0;
+      else
+         if not Ready then
+            UR.Wait_Turns := UR.Wait_Turns + 1;
+            if not Try_Attack_Adjacent (U, 0.6) then
+               Fortify (U);
+            end if;
+            return True;
+         end if;
+         if G.Map (Wrap_X (TX), TY).Units = No_Unit then
+            --  defenders gone: march in
+            return Try_Attack_Adjacent (U, 0.0) or else True;
+         end if;
+         --  Will the whole group, attacking one after another this turn,
+         --  get through the garrison?  Each blow weakens the defenders.
+         declare
+            Expected : Float := 0.0;
+            Defs     : constant Natural := Units_On (TX, TY);
+         begin
+            for V in Unit_Index loop
+               if G.Units (V).Alive and then G.Units (V).Owner = P
+                 and then G.Units (V).Job = Task_Attack
+                 and then G.Units (V).Moves > 0
+                 and then Unit_Table (G.Units (V).Kind).Attack > 0
+                 and then Dist (G.Units (V).X, G.Units (V).Y, TX, TY) = 1
+               then
+                  Expected := Expected
+                    + Win_Chance (V, Best_Defender (TX, TY, V)) * 1.6;
+               end if;
+            end loop;
+            if Expected >= Float (Defs) * 0.7 or else UR.Wait_Turns > 12 then
+               if not Try_Attack_Adjacent
+                 (U, (if Is_Siege (UR.Kind) then 0.0 else 0.02))
+               then
+                  Fortify (U);
+               end if;
+            else
+               UR.Wait_Turns := UR.Wait_Turns + 1;
+               if UR.Wait_Turns > 20 then
+                  UR.Job := Task_None;   --  hopeless: go home
+               end if;
+               if not Try_Attack_Adjacent (U, 0.6) then
+                  Fortify (U);
+               end if;
+            end if;
+         end;
+         return True;
+      end if;
+   end Assault;
+
    procedure Military_AI (U : Unit_Id) is
       UR : Unit_Rec renames G.Units (U);
       P  : constant Player_Index := UR.Owner;
@@ -1814,9 +2057,15 @@ package body AI is
             exit when Sea_Travel (U);
          end if;
 
-         --  opportunistic attacks
+         --  opportunistic attacks, and hunting raiders near our cities
          if Try_Attack_Adjacent
            (U, (if UR.Job = Task_Attack then 0.55 else 0.7))
+         then
+            null;
+         elsif (UR.Job = Task_Attack
+                or else Unit_Table (UR.Kind).Attack
+                  > Unit_Table (UR.Kind).Defense)
+           and then Hunt (U)
          then
             null;
          else
@@ -1869,21 +2118,7 @@ package body AI is
                      end;
                      exit;
                   elsif Find_Target_City (U, TX, TY) then
-                     S := Move_Towards (U, TX, TY);
-                     if S = Stuck then
-                        --  next to the target, or blocked
-                        if Dist (UR.X, UR.Y, TX, TY) = 1 then
-                           UR.Wait_Turns := UR.Wait_Turns + 1;
-                           if not Try_Attack_Adjacent
-                             (U, (if UR.Wait_Turns > 4 then 0.3 else 0.5))
-                           then
-                              Fortify (U);
-                           end if;
-                        else
-                           Fortify (U);
-                        end if;
-                        exit;
-                     end if;
+                     exit when Assault (U, TX, TY);
                   elsif Find_Overseas_Target (U, TX, TY) then
                      UR.Target_X := TX;
                      UR.Target_Y := TY;

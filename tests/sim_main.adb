@@ -82,7 +82,31 @@ begin
       if G.Turn mod 50 = 0 then
          Report;
       end if;
-      if G.Turn mod 25 = 0 then
+      if G.Turn mod 25 = 0 and then Ada.Command_Line.Argument_Count >= 5 then
+         for P in 1 .. G.Num_Players loop
+            declare
+               Att, Near2, Near1, Waiting : Natural := 0;
+            begin
+               for U in Unit_Index loop
+                  if G.Units (U).Alive and then G.Units (U).Owner = P and then G.Units (U).Job = Task_Attack then
+                     Att := Att + 1;
+                     if City_At (G.Units (U).Target_X, G.Units (U).Target_Y) /= No_City
+                       and then G.Cities (City_At (G.Units (U).Target_X, G.Units (U).Target_Y)).Owner /= P then
+                        if Dist (G.Units (U).X, G.Units (U).Y, G.Units (U).Target_X, G.Units (U).Target_Y) <= 1 then Near1 := Near1 + 1;
+                        elsif Dist (G.Units (U).X, G.Units (U).Y, G.Units (U).Target_X, G.Units (U).Target_Y) <= 2 then Near2 := Near2 + 1; end if;
+                        if G.Units (U).Wait_Turns > 0 then Waiting := Waiting + 1; end if;
+                     end if;
+                  end if;
+               end loop;
+               if Att > 0 then
+                  Put_Line ("  army T" & G.Turn'Image & " " & Civ_Name (P) & " attackers" & Att'Image
+                    & " at-1" & Near1'Image & " at-2" & Near2'Image & " waiting" & Waiting'Image
+                   );
+               end if;
+            end;
+         end loop;
+      end if;
+      if G.Turn mod 25 = 0 and then Ada.Command_Line.Argument_Count = 99 then
          for U in Unit_Index loop
             if G.Units (U).Alive and then Is_Ship (U) then
                Put_Line ("  ship " & Civ_Name (G.Units (U).Owner) & " " & Unit_Name (U)
@@ -104,6 +128,9 @@ begin
       Put_Line ("trade routes" & Routes'Image & " space winner" & G.Space_Winner'Image
         & " game over " & G.Game_Over'Image);
    end;
+   Put_Line ("combat: attacks" & Logic.Stat_Attacks'Image & " won"
+     & Logic.Stat_Attack_Wins'Image & " city captures" & Logic.Stat_Captures'Image
+     & " war declarations" & Logic.Stat_Wars'Image);
    Put_Line ("barbarian cities" & City_Count (Barbarian)'Image & " units" & Unit_Count (Barbarian)'Image);
    for C in City_Index loop
       if G.Cities (C).Alive and then G.Cities (C).Owner <= 2 then

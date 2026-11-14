@@ -22,6 +22,9 @@ package Logic is
 
    procedure Notify (Text : String);
 
+   --  Statistics for the test harness (not saved).
+   Stat_Attacks, Stat_Attack_Wins, Stat_Captures, Stat_Wars : Natural := 0;
+
    ------------------------------------------------------------------
    --  Cities
    ------------------------------------------------------------------
