@@ -342,6 +342,9 @@ package body World is
       if Unit_Table (K).Ship then
          return 3;
       end if;
+      if From.Railroad and then To.Railroad then
+         return 0;
+      end if;
       if (From.Road or else From.City /= No_City)
         and then (To.Road or else To.City /= No_City)
         and then From.Terrain /= Ocean
@@ -438,6 +441,7 @@ package body World is
                end if;
                G.Map (WX, Y).City := C;
                G.Map (WX, Y).Road := True;
+               G.Map (WX, Y).Railroad := Has_Tech (Owner, Railroad);
                G.Map (WX, Y).Hut := False;
                G.Map (WX, Y).Worked_By := C;
                Reveal (Owner, WX, Y, 2);

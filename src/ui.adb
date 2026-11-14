@@ -204,6 +204,8 @@ package body UI is
                   when Sentry => "sentry",
                   when Build_Road => "building road ("
                                      & Img (UR.Work_Left) & ")",
+                  when Build_Railroad => "building railroad ("
+                                         & Img (UR.Work_Left) & ")",
                   when Build_Irrigation => "irrigating ("
                                            & Img (UR.Work_Left) & ")",
                   when Build_Mine => "mining (" & Img (UR.Work_Left) & ")",
@@ -223,6 +225,12 @@ package body UI is
                & "/" & Img (UI_T.Moves)
                & "  HP " & Img (UR.HP) & "/" & Img (Max_HP (UR.Kind)) & NL
                & "Home: " & City_Name (UR.Home) & "   Orders: " & Ord
+               & (if Upgrade_Target (Human, UR.Kind) /= UR.Kind then
+                    NL & "Can upgrade to "
+                    & Img (Unit_Table (Upgrade_Target (Human, UR.Kind)).Name)
+                    & " for" & Natural'Image (Upgrade_Cost (Selected))
+                    & " gold in a city (Shift+U)"
+                  else "")
                & (if Units_On (UR.X, UR.Y) > 1 then
                     NL & "Stack: " & Img (Units_On (UR.X, UR.Y)) & " units"
                   else "")
@@ -885,6 +893,24 @@ package body UI is
                Hint := To_Unbounded_String
                  ("Cannot found a city here (too close to another city?).");
             end if;
+         when 'U' =>
+            if Upgrade_Target (Human, G.Units (U).Kind) = G.Units (U).Kind
+            then
+               Hint := To_Unbounded_String ("No upgrade available.");
+            elsif City_At (G.Units (U).X, G.Units (U).Y) = No_City then
+               Hint := To_Unbounded_String ("Units can only upgrade in a city.");
+            elsif not Can_Upgrade (U) then
+               Hint := To_Unbounded_String
+                 ("Upgrading costs" & Natural'Image (Upgrade_Cost (U))
+                  & " gold.");
+            elsif UI_Dialogs.Ask
+              ("Upgrade " & Unit_Name (U) & " to "
+               & Img (Unit_Table (Upgrade_Target (Human, G.Units (U).Kind))
+                      .Name)
+               & " for" & Natural'Image (Upgrade_Cost (U)) & " gold?")
+            then
+               Upgrade (U);
+            end if;
          when 'e' =>
             if G.Units (U).Kind /= Caravan then
                Hint := To_Unbounded_String ("Only caravans can trade.");
@@ -906,7 +932,11 @@ package body UI is
          when ' ' =>
             G.Units (U).Done := True;
          when 'r' =>
-            Do_Work (Build_Road);
+            if Can_Work (U, Build_Railroad) then
+               Do_Work (Build_Railroad);
+            else
+               Do_Work (Build_Road);
+            end if;
             return;
          when 'i' =>
             Do_Work (Build_Irrigation);

@@ -112,7 +112,11 @@ package Rules is
       Frigate   => (To_Name ("Frigate"), "Fr", 4, 2, 4, 20, 1, 50,
                     Magnetism, True, 2, False, True),
       Ironclad  => (To_Name ("Ironclad"), "Ir", 4, 4, 4, 30, 1, 60,
-                    Steam_Engine, True, 0, False, True));
+                    Steam_Engine, True, 0, False, True),
+      Destroyer => (To_Name ("Destroyer"), "De", 4, 4, 6, 30, 1, 60,
+                    Electricity, True, 0, False, True),
+      Transport => (To_Name ("Transport"), "Tp", 0, 3, 5, 30, 1, 50,
+                    Industrialization, True, 8, False, False));
 
    ------------------------------------------------------------------
    type Tech_Info is record

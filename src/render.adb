@@ -86,6 +86,11 @@ package body Render is
       Close_Path (Cr);
    end Tri;
 
+   function Has_Rail (X, Y : Integer) return Boolean is
+   begin
+      return On_Map (Y) and then G.Map (Wrap_X (X), Y).Railroad;
+   end Has_Rail;
+
    function Has_Road (X, Y : Integer) return Boolean is
    begin
       return On_Map (Y)
@@ -269,8 +274,55 @@ package body Render is
          Stroke (Cr);
       end if;
 
+      --  railroad: dark track with sleepers, drawn instead of the road
+      if T.Railroad and then T.City = No_City then
+         declare
+            Any : Boolean := False;
+         begin
+            for D in 1 .. 8 loop
+               if On_Map (Y + Dir_DY (D)) then
+                  declare
+                     N : Tile_Rec renames
+                       G.Map (Wrap_X (X + Dir_DX (D)), Y + Dir_DY (D));
+                     Diag : constant Boolean :=
+                       Dir_DX (D) /= 0 and then Dir_DY (D) /= 0;
+                     EX : constant Gdouble :=
+                       Cx + Gdouble (Dir_DX (D)) * Ts / 2.0;
+                     EY : constant Gdouble :=
+                       Cy + Gdouble (Dir_DY (D)) * Ts / 2.0;
+                  begin
+                     if N.Railroad
+                       and then not (Diag
+                                     and then (Has_Rail (X + Dir_DX (D), Y)
+                                               or else Has_Rail
+                                                 (X, Y + Dir_DY (D))))
+                     then
+                        Set_RGB (Cr, 0.15, 0.15, 0.15);
+                        Set_Line_Width (Cr, Ts / 9.0);
+                        Move_To (Cr, Cx, Cy);
+                        Line_To (Cr, EX, EY);
+                        Stroke (Cr);
+                        Set_RGB (Cr, 0.55, 0.55, 0.55);
+                        Set_Line_Width (Cr, Ts / 30.0 + 0.5);
+                        Move_To (Cr, Cx, Cy);
+                        Line_To (Cr, EX, EY);
+                        Stroke (Cr);
+                        Any := True;
+                     end if;
+                  end;
+               end if;
+            end loop;
+            if not Any then
+               Set_RGB (Cr, 0.15, 0.15, 0.15);
+               Rectangle (Cr, Cx - Ts * 0.1, Cy - Ts * 0.1, Ts * 0.2,
+                          Ts * 0.2);
+               Fill (Cr);
+            end if;
+         end;
+      end if;
+
       --  road
-      if T.Road and then T.City = No_City then
+      if T.Road and then not T.Railroad and then T.City = No_City then
          declare
             Any : Boolean := False;
          begin
@@ -579,6 +631,16 @@ package body Render is
             Hull (True);
             Box (0.58, 0.28, 0.68, 0.52);
             Line (0.35, 0.56, 0.12, 0.5, LW * 1.4);
+         when Destroyer =>
+            Hull (True);
+            Box (0.40, 0.30, 0.48, 0.52);
+            Box (0.56, 0.30, 0.64, 0.52);
+            Line (0.30, 0.56, 0.06, 0.50, LW * 1.2);
+            Line (0.70, 0.56, 0.94, 0.50, LW * 1.2);
+         when Transport =>
+            Hull (False);
+            Box (0.22, 0.36, 0.78, 0.62);
+            Box (0.60, 0.20, 0.70, 0.36);
       end case;
       Set_Line_Cap (Cr, Cairo_Line_Cap_Butt);
    end Draw_Icon;
@@ -666,6 +728,7 @@ package body Render is
          when Fortified        => Letter := 'F';
          when Sentry           => Letter := 'S';
          when Build_Road       => Letter := 'R';
+         when Build_Railroad   => Letter := 'T';
          when Build_Irrigation => Letter := 'I';
          when Build_Mine       => Letter := 'M';
          when Go_To            => Letter := 'G';

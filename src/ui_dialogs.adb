@@ -1178,6 +1178,8 @@ package body UI_Dialogs is
          & "  X  explore             S  sentry" & NL
          & "  Space  skip this turn  W  wait (next unit)" & NL
          & "  U  wake units on ship  L  load onto ship in city" & NL
+         & "  Shift+U  upgrade an obsolete unit (in a city, costs gold)" & NL
+         & "  R on a road builds a railroad once you know Railroad" & NL
          & "  Shift+D  disband       C  centre map on unit" & NL
          & "  E  caravan in a city: trade route / help wonder" & NL & NL
          & "<b>Other</b>" & NL

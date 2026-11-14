@@ -123,13 +123,14 @@ begin
       end if;
    end loop;
    declare
-      Roads, Irr, Mines, Settl : Natural := 0;
+      Roads, Irr, Mines, Settl, Rails, Transports, Old : Natural := 0;
    begin
       for X in 0 .. Map_W - 1 loop
          for Y in 0 .. Map_H - 1 loop
             if G.Map (X, Y).Road and then G.Map (X, Y).City = No_City then Roads := Roads + 1; end if;
             if G.Map (X, Y).Irrigation then Irr := Irr + 1; end if;
             if G.Map (X, Y).Mine then Mines := Mines + 1; end if;
+            if G.Map (X, Y).Railroad then Rails := Rails + 1; end if;
          end loop;
       end loop;
       for U in Unit_Index loop
@@ -190,6 +191,12 @@ begin
             end;
          end loop;
       end;
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Kind = Transport then Transports := Transports + 1; end if;
+         if G.Units (U).Alive and then G.Units (U).Owner /= Barbarian
+           and then Logic.Obsolete (G.Units (U).Owner, G.Units (U).Kind) then Old := Old + 1; end if;
+      end loop;
+      Put_Line ("railroads" & Rails'Image & " transports" & Transports'Image & " obsolete units" & Old'Image);
       Put_Line ("roads" & Roads'Image & " irr" & Irr'Image & " mines" & Mines'Image & " settlers" & Settl'Image);
    end;
    declare

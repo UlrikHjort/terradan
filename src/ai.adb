@@ -856,6 +856,18 @@ package body AI is
          end if;
       end loop;
 
+      --  modernise obsolete units sitting in cities
+      if PR.Gold > 80 then
+         for U in Unit_Index loop
+            if G.Units (U).Alive and then G.Units (U).Owner = P
+              and then Can_Upgrade (U)
+              and then PR.Gold - Upgrade_Cost (U) >= 50
+            then
+               Upgrade (U);
+            end if;
+         end loop;
+      end if;
+
       --  spend surplus gold
       if PR.Gold > 120 + 20 * City_Count (P) then
          declare

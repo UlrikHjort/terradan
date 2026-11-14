@@ -34,8 +34,8 @@ package Civ_Types is
    type Unit_Kind is
      (Settlers, Explorer, Caravan, Warriors, Phalanx, Archers, Horsemen, Legion,
       Chariot, Catapult, Pikemen, Knights, Musketeers, Cannon, Riflemen,
-      Artillery, Trireme, Caravel, Frigate, Ironclad);
-   subtype Ship_Kind is Unit_Kind range Trireme .. Ironclad;
+      Artillery, Trireme, Caravel, Frigate, Ironclad, Destroyer, Transport);
+   subtype Ship_Kind is Unit_Kind range Trireme .. Transport;
 
    type Tech_Kind is
      (No_Tech,
@@ -62,7 +62,8 @@ package Civ_Types is
    type Government_Kind is (Anarchy, Despotism, Monarchy, Republic, Democracy);
 
    type Order_Kind is
-     (No_Order, Fortified, Sentry, Build_Road, Build_Irrigation, Build_Mine,
+     (No_Order, Fortified, Sentry, Build_Road, Build_Railroad,
+      Build_Irrigation, Build_Mine,
       Go_To, Explore, Auto_Work);
    subtype Work_Order is Order_Kind range Build_Road .. Build_Mine;
 
@@ -112,6 +113,7 @@ package Civ_Types is
       Special    : Boolean := False;
       River      : Boolean := False;
       Road       : Boolean := False;
+      Railroad   : Boolean := False;
       Irrigation : Boolean := False;
       Mine       : Boolean := False;
       Hut        : Boolean := False;

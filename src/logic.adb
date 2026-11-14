@@ -41,6 +41,9 @@ package body Logic is
       if T.Mine then
          R.Shields := R.Shields + Info.Mine_Bonus;
       end if;
+      if T.Railroad and then R.Shields > 0 then
+         R.Shields := R.Shields + 1;
+      end if;
       if T.Terrain = Ocean and then C /= No_City then
          if Has_Building (C, Harbour) then
             R.Food := R.Food + 1;
@@ -607,6 +610,8 @@ package body Logic is
          when Cannon             => return Has_Tech (P, Machine_Tools);
          when Trireme            => return Has_Tech (P, Navigation);
          when Caravel            => return Has_Tech (P, Magnetism);
+         when Ironclad           => return Has_Tech (P, Electricity);
+         when Frigate            => return Has_Tech (P, Industrialization);
          when others             => return False;
       end case;
    end Obsolete;
@@ -1062,6 +1067,13 @@ package body Logic is
          return;
       end if;
       PR.Techs (T) := True;
+      if T = Railroad then
+         for C in City_Index loop
+            if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+               G.Map (G.Cities (C).X, G.Cities (C).Y).Railroad := True;
+            end if;
+         end loop;
+      end if;
       if PR.Researching = T then
          PR.Researching := No_Tech;
       end if;
@@ -1896,6 +1908,9 @@ package body Logic is
             return not T.Road and then T.City = No_City
               and then (not T.River or else Has_Tech (UR.Owner,
                                                       Bridge_Building));
+         when Build_Railroad =>
+            return T.Road and then not T.Railroad and then T.City = No_City
+              and then Has_Tech (UR.Owner, Railroad);
          when Build_Irrigation =>
             if T.City /= No_City then
                return False;
@@ -1933,6 +1948,8 @@ package body Logic is
       case O is
          when Build_Road =>
             T.Road := True;
+         when Build_Railroad =>
+            T.Railroad := True;
          when Build_Irrigation =>
             if Info.Irr_Result /= T.Terrain then
                T.Terrain := Info.Irr_Result;
@@ -1957,6 +1974,89 @@ package body Logic is
          Cur := G.Units (Cur).Next;
       end loop;
    end Finish_Work;
+
+   --  The best currently available unit that replaces K.
+   function Upgrade_Target (P : Player_Id; K : Unit_Kind) return Unit_Kind is
+      type Chain is array (Positive range <>) of Unit_Kind;
+      Foot    : constant Chain := (Warriors, Phalanx, Pikemen, Musketeers,
+                                   Riflemen);
+      Shoot   : constant Chain := (Archers, Legion, Musketeers, Riflemen);
+      Mounted : constant Chain := (Horsemen, Chariot, Knights, Riflemen);
+      Siege   : constant Chain := (Catapult, Cannon, Artillery);
+      Sail    : constant Chain := (Trireme, Caravel, Frigate, Transport);
+      Steel   : constant Chain := (Ironclad, Destroyer);
+
+      function Walk (C : Chain) return Unit_Kind is
+         Pos  : Natural := 0;
+         Best : Unit_Kind := K;
+      begin
+         for I in C'Range loop
+            if C (I) = K then
+               Pos := I;
+            end if;
+         end loop;
+         if Pos = 0 then
+            return K;
+         end if;
+         for I in Pos + 1 .. C'Last loop
+            if Has_Tech (P, Unit_Table (C (I)).Tech)
+              and then not Obsolete (P, C (I))
+            then
+               Best := C (I);
+            end if;
+         end loop;
+         return Best;
+      end Walk;
+   begin
+      case K is
+         when Warriors | Phalanx | Pikemen | Musketeers => return Walk (Foot);
+         when Archers | Legion                => return Walk (Shoot);
+         when Horsemen | Chariot | Knights    => return Walk (Mounted);
+         when Catapult | Cannon               => return Walk (Siege);
+         when Trireme | Caravel | Frigate     => return Walk (Sail);
+         when Ironclad                        => return Walk (Steel);
+         when others                          => return K;
+      end case;
+   end Upgrade_Target;
+
+   function Upgrade_Cost (U : Unit_Id) return Natural is
+      K : constant Unit_Kind := G.Units (U).Kind;
+      T : constant Unit_Kind := Upgrade_Target (G.Units (U).Owner, K);
+   begin
+      if T = K then
+         return 0;
+      end if;
+      return Natural'Max
+        (20, 2 * (Unit_Table (T).Cost - Unit_Table (K).Cost) + 10);
+   end Upgrade_Cost;
+
+   function Can_Upgrade (U : Unit_Id) return Boolean is
+      UR : Unit_Rec renames G.Units (U);
+      C  : constant City_Id := City_At (UR.X, UR.Y);
+   begin
+      return UR.Alive and then C /= No_City
+        and then G.Cities (C).Owner = UR.Owner
+        and then UR.Carried_By = No_Unit
+        and then Upgrade_Target (UR.Owner, UR.Kind) /= UR.Kind
+        and then G.Players (UR.Owner).Gold >= Upgrade_Cost (U);
+   end Can_Upgrade;
+
+   procedure Upgrade (U : Unit_Id) is
+      UR   : Unit_Rec renames G.Units (U);
+      Cost : constant Natural := Upgrade_Cost (U);
+      Old  : constant String := Unit_Name (U);
+   begin
+      if not Can_Upgrade (U) then
+         return;
+      end if;
+      G.Players (UR.Owner).Gold := G.Players (UR.Owner).Gold - Cost;
+      UR.Kind := Upgrade_Target (UR.Owner, UR.Kind);
+      UR.HP := Max_HP (UR.Kind);
+      UR.Veteran := False;
+      UR.Moves := 0;
+      Message (UR.Owner, Old & " upgraded to " & Unit_Name (U) & " for"
+               & Natural'Image (Cost) & " gold.");
+   end Upgrade;
 
    procedure Fortify (U : Unit_Id) is
       UR : Unit_Rec renames G.Units (U);
@@ -2114,6 +2214,13 @@ package body Logic is
                   return;
                end if;
                T.Road := True;
+            when Build_Railroad =>
+               if not T.Road or else T.Railroad
+                 or else not Has_Tech (P, Railroad)
+               then
+                  return;
+               end if;
+               T.Railroad := True;
             when Build_Irrigation =>
                if Info.Irr_Bonus = 0 or else T.Irrigation or else T.Mine
                  or else not Has_Water_Access (X, Y)
@@ -2149,6 +2256,7 @@ package body Logic is
       Try (Build_Irrigation);
       Try (Build_Mine);
       Try (Build_Road);
+      Try (Build_Railroad);
       return Best;
    end Improvement_Value;
 

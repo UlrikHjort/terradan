@@ -16,12 +16,13 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 * World that wraps east-west (60x40, 80x50 or 100x62), generated from layered noise:
   continents, climate bands, hills/mountains, rivers, special resources,
   tribal villages.
-* 11 terrain types, roads, irrigation, mines, clearing forest/jungle/swamp.
+* 11 terrain types, roads, railroads (free movement, +1 shield),
+  irrigation, mines, clearing forest/jungle/swamp.
 * Cities with a 21-tile radius, automatic citizen placement with a
   selectable focus (balanced/food/production/trade), food storage and
   growth, shields and unit upkeep, trade split into tax/luxury/science,
   corruption by distance to the palace, happiness and civil disorder.
-* 46 technologies, 20 unit types (land and sea, ships carry units),
+* 46 technologies, 22 unit types (land and sea, ships carry units),
   15 city improvements and 10 wonders.
 * Governments: Despotism, Monarchy, Republic, Democracy (+ Anarchy).
 * Combat in hit-point rounds with terrain, river, fortification,
@@ -41,11 +42,13 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 * Planned go-to routes are drawn on the map with the number of turns;
   attacks with less than 50% odds ask for confirmation.
 * Click tiles in the city screen to choose where citizens work.
+* Obsolete units can be upgraded for gold in a city (Shift+U).
 * Synthesized sound effects (needs `paplay`, `pw-play` or `aplay`;
   toggle under Game menu) and simple unit pictograms.
 * Computer opponents that expand, improve terrain, build, research,
   change government, defend and attack.
-* Save/load (`civ_game.sav` in the current directory).
+* Save/load with a file chooser, quick save/load and an autosave every
+  5 turns, all in `~/.local/share/ada-civ/saves`.
 
 ## Controls
 
@@ -53,7 +56,7 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 | --- | --- |
 | Arrows, keypad 1-9, Home/End/PgUp/PgDn | move selected unit (moving into an enemy attacks) |
 | B | found city |
-| R / I / M | road / irrigate (or clear land) / mine |
+| R / I / M | road (railroad on a road) / irrigate (or clear land) / mine |
 | A | automate settlers |
 | F / S | fortify / sentry |
 | X | explore automatically |
@@ -61,6 +64,8 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 | Space / W / N | skip / wait / next unit |
 | U / L | wake units on a ship / load onto a ship in a city |
 | E | caravan in a city: trade route or help wonder |
+| Shift+U | upgrade an obsolete unit (in a city) |
+| F5 / F9 | quick save / quick load |
 | Shift+D | disband |
 | C | centre on unit |
 | + / - or mouse wheel | zoom |

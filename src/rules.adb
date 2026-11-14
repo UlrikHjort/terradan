@@ -80,6 +80,7 @@ package body Rules is
    begin
       case O is
          when Build_Road       => return Info.Road_Turns;
+         when Build_Railroad   => return Info.Road_Turns + 3;
          when Build_Irrigation => return Info.Irr_Turns;
          when Build_Mine       => return Info.Mine_Turns;
          when others           => return 0;

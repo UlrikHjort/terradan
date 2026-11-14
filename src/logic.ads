@@ -94,6 +94,12 @@ package Logic is
    function Can_Found (U : Unit_Id) return Boolean;
    procedure Found_City (U : Unit_Id);
    function Can_Work (U : Unit_Id; O : Work_Order) return Boolean;
+
+   --  Upgrading obsolete units in a city for gold
+   function Upgrade_Target (P : Player_Id; K : Unit_Kind) return Unit_Kind;
+   function Upgrade_Cost (U : Unit_Id) return Natural;
+   function Can_Upgrade (U : Unit_Id) return Boolean;
+   procedure Upgrade (U : Unit_Id);
    procedure Start_Work (U : Unit_Id; O : Work_Order);
    procedure Fortify (U : Unit_Id);
 
