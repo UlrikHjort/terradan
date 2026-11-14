@@ -1,0 +1,1022 @@
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada.Numerics;
+with Glib; use Glib;
+with Cairo;
+with Gtk.Box; use Gtk.Box;
+with Gtk.Button; use Gtk.Button;
+with Gtk.Combo_Box;
+with Gtk.Combo_Box_Text; use Gtk.Combo_Box_Text;
+with Gtk.Dialog; use Gtk.Dialog;
+with Gtk.Drawing_Area; use Gtk.Drawing_Area;
+with Gtk.Enums; use Gtk.Enums;
+with Gtk.Frame; use Gtk.Frame;
+with Gtk.Label; use Gtk.Label;
+with Gtk.Message_Dialog; use Gtk.Message_Dialog;
+with Gtk.Scrolled_Window; use Gtk.Scrolled_Window;
+with Gtk.Spin_Button; use Gtk.Spin_Button;
+with Gtk.Widget; use Gtk.Widget;
+with Rules; use Rules;
+with World; use World;
+with Logic; use Logic;
+with Render;
+with AI;
+
+package body UI_Dialogs is
+
+   NL : constant String := (1 => ASCII.LF);
+
+   procedure Changed is
+   begin
+      if On_Change /= null then
+         On_Change.all;
+      end if;
+   end Changed;
+
+   function New_Dialog (Title : String) return Gtk_Dialog is
+      D : Gtk_Dialog;
+   begin
+      Gtk_New (D, Title, Main_Window, Modal or Destroy_With_Parent);
+      D.Set_Border_Width (8);
+      return D;
+   end New_Dialog;
+
+   function Make_Label (Text : String; Markup : Boolean := False)
+     return Gtk_Label
+   is
+      L : Gtk_Label;
+   begin
+      Gtk_New (L, "");
+      if Markup then
+         L.Set_Markup (Text);
+      else
+         L.Set_Text (Text);
+      end if;
+      L.Set_Halign (Align_Start);
+      L.Set_Valign (Align_Start);
+      L.Set_Line_Wrap (True);
+      L.Set_Selectable (False);
+      pragma Warnings (Off);
+      L.Set_Alignment (0.0, 0.0);
+      pragma Warnings (On);
+      return L;
+   end Make_Label;
+
+   procedure Info (Text : String) is
+      D : Gtk_Message_Dialog;
+      R : Gtk_Response_Type;
+      pragma Unreferenced (R);
+   begin
+      Gtk_New (D, Main_Window, Modal, Message_Info, Buttons_Ok, Text);
+      R := D.Run;
+      D.Destroy;
+   end Info;
+
+   function Ask (Text : String) return Boolean is
+      D : Gtk_Message_Dialog;
+      R : Gtk_Response_Type;
+   begin
+      Gtk_New (D, Main_Window, Modal, Message_Question, Buttons_Yes_No, Text);
+      R := D.Run;
+      D.Destroy;
+      return R = Gtk_Response_Yes;
+   end Ask;
+
+   procedure Add_Close (D : Gtk_Dialog; Text : String := "Close") is
+      W : Gtk_Widget;
+      pragma Unreferenced (W);
+   begin
+      W := D.Add_Button (Text, Gtk_Response_Close);
+   end Add_Close;
+
+   ------------------------------------------------------------------
+   --  New game
+   ------------------------------------------------------------------
+   function New_Game_Dialog return New_Game_Options is
+      D     : constant Gtk_Dialog := New_Dialog ("New Game");
+      Box   : constant Gtk_Box := D.Get_Content_Area;
+      Civs  : Gtk_Combo_Box_Text;
+      Diff  : Gtk_Combo_Box_Text;
+      Opp   : Gtk_Spin_Button;
+      W     : Gtk_Widget;
+      R     : Gtk_Response_Type;
+      Res   : New_Game_Options;
+      pragma Unreferenced (W);
+   begin
+      Box.Pack_Start (Make_Label
+        ("<big><b>A new civilization</b></big>" & NL
+         & "Build cities, research technologies and conquer the world.",
+         Markup => True), False, False, 6);
+      Box.Pack_Start (Make_Label ("Your civilization:"), False, False, 2);
+      Gtk_New (Civs);
+      for I in Civ_Index loop
+         Civs.Append_Text (Img (Civ (I).Name));
+      end loop;
+      Civs.Set_Active (0);
+      Box.Pack_Start (Civs, False, False, 2);
+      Box.Pack_Start (Make_Label ("Computer opponents:"), False, False, 2);
+      Gtk_New (Opp, 1.0, Gdouble (Max_Players - 1), 1.0);
+      Opp.Set_Value (4.0);
+      Box.Pack_Start (Opp, False, False, 2);
+      Box.Pack_Start (Make_Label ("Difficulty:"), False, False, 2);
+      Gtk_New (Diff);
+      Diff.Append_Text ("Chieftain (easy)");
+      Diff.Append_Text ("Warlord (normal)");
+      Diff.Append_Text ("Emperor (hard)");
+      Diff.Set_Active (1);
+      Box.Pack_Start (Diff, False, False, 2);
+      W := D.Add_Button ("Quit", Gtk_Response_Cancel);
+      W := D.Add_Button ("Start", Gtk_Response_OK);
+      D.Set_Default_Response (Gtk_Response_OK);
+      D.Show_All;
+      R := D.Run;
+      if R = Gtk_Response_OK then
+         Res.Ok := True;
+         Res.Civ := Integer (Civs.Get_Active) + 1;
+         Res.Opponents := Positive (Opp.Get_Value_As_Int);
+         Res.Difficulty := Natural (Diff.Get_Active);
+      end if;
+      D.Destroy;
+      return Res;
+   end New_Game_Dialog;
+
+   ------------------------------------------------------------------
+   --  City screen
+   ------------------------------------------------------------------
+   Cur_City    : City_Id := No_City;
+   City_Info   : Gtk_Label;
+   Prod_Label  : Gtk_Label;
+   Bld_Label   : Gtk_Label;
+   Units_Label : Gtk_Label;
+   Buy_Button  : Gtk_Button;
+   Prod_Combo  : Gtk_Combo_Box_Text;
+   Focus_Combo : Gtk_Combo_Box_Text;
+   City_Map    : Gtk_Drawing_Area;
+   Updating    : Boolean := False;
+   Max_Choices : constant := 80;
+   Choices     : array (1 .. Max_Choices) of Production;
+   Num_Choices : Natural := 0;
+   City_Ts     : constant := 48;
+
+   function Turns_Text (N : Integer) return String is
+   begin
+      if N < 0 then
+         return "never";
+      elsif N = 1 then
+         return "1 turn";
+      else
+         return Img (N) & " turns";
+      end if;
+   end Turns_Text;
+
+   procedure Refresh_City is
+      C  : constant City_Id := Cur_City;
+      CR : City_Rec renames G.Cities (C);
+      S  : constant City_Stats := Compute (C);
+      Cost : constant Positive := Prod_Cost (C, CR.Prod);
+      BC : constant Natural := Buy_Cost (C);
+      B  : Unbounded_String;
+      U  : Unbounded_String;
+      Cur : Unit_Id;
+   begin
+      City_Info.Set_Markup
+        ("<big><b>" & City_Name (C) & "</b></big>   size " & Img (CR.Size)
+         & (if CR.Buildings (Palace) then "  (capital)" else "") & NL & NL
+         & "<b>Food</b>  " & Img (S.Food) & "  (eat " & Img (S.Food_Upkeep)
+         & ")  surplus " & Img (S.Food_Surplus) & NL
+         & "   stored " & Img (CR.Food) & "/" & Img (Food_Box (CR.Size))
+         & (if CR.Size >= Max_Size (C) then "  - needs Aqueduct"
+            else "  - grows in " & Turns_Text (Turns_To_Grow (C))) & NL
+         & "<b>Shields</b>  " & Img (S.Shields) & "  (upkeep "
+         & Img (S.Shield_Upkeep) & ")  surplus " & Img (S.Shield_Surplus) & NL
+         & "<b>Trade</b>  " & Img (S.Trade) & "  (corruption "
+         & Img (S.Corruption) & ")" & NL
+         & "   tax " & Img (S.Tax) & "  lux " & Img (S.Lux) & "  science "
+         & Img (S.Sci) & "  (buildings cost " & Img (S.Building_Upkeep)
+         & ")" & NL & NL
+         & "<b>Citizens</b>  happy " & Img (S.Happy) & ", content "
+         & Img (S.Content) & ", unhappy " & Img (S.Unhappy)
+         & ", entertainers " & Img (S.Entertainers) & NL
+         & (if S.Disorder then
+              "<span foreground='red'><b>CIVIL DISORDER!</b></span>"
+            else ""));
+      Prod_Label.Set_Markup
+        ("<b>Producing:</b> " & Prod_Name (CR.Prod) & "   "
+         & Img (CR.Shields) & "/" & Img (Cost) & " shields, "
+         & Turns_Text (Turns_To_Complete (C)));
+      if BC > 0 then
+         Buy_Button.Set_Label ("Buy for " & Img (BC) & " gold");
+      else
+         Buy_Button.Set_Label ("Buy");
+      end if;
+      Buy_Button.Set_Sensitive
+        (BC > 0 and then BC <= G.Players (CR.Owner).Gold
+         and then not CR.Bought);
+
+      for K in Building_Kind loop
+         if CR.Buildings (K) then
+            if Length (B) > 0 then
+               Append (B, ", ");
+            end if;
+            Append (B, Img (Building_Table (K).Name));
+         end if;
+      end loop;
+      if Length (B) = 0 then
+         B := To_Unbounded_String ("none");
+      end if;
+      Bld_Label.Set_Markup ("<b>Buildings:</b> " & To_String (B));
+
+      Cur := G.Map (CR.X, CR.Y).Units;
+      while Cur /= No_Unit loop
+         if Length (U) > 0 then
+            Append (U, ", ");
+         end if;
+         Append (U, Unit_Name (Cur));
+         Cur := G.Units (Cur).Next;
+      end loop;
+      if Length (U) = 0 then
+         U := To_Unbounded_String ("none");
+      end if;
+      Units_Label.Set_Markup
+        ("<b>Units present:</b> " & To_String (U) & NL
+         & "<b>Units supported:</b> " & Img (S.Supported)
+         & " (" & Img (S.Free_Units) & " free)");
+      City_Map.Queue_Draw;
+   end Refresh_City;
+
+   function City_Map_Draw
+     (Self : access Gtk_Widget_Record'Class; Cr : Cairo.Cairo_Context)
+      return Boolean
+   is
+      pragma Unreferenced (Self);
+      use Cairo;
+      C  : constant City_Id := Cur_City;
+      Cty : City_Rec renames G.Cities (C);
+      Ts : constant Gdouble := Gdouble (City_Ts);
+      Pi : constant := Ada.Numerics.Pi;
+   begin
+      Render.Set_RGB (Cr, 0.0, 0.0, 0.0);
+      Paint (Cr);
+      for I in 1 .. Num_Radius loop
+         declare
+            X  : constant Integer := City_Tile_X (C, I);
+            Y  : constant Integer := City_Tile_Y (C, I);
+            Px : constant Gdouble := Gdouble ((City_Offsets (I).DX + 2)
+                                              * City_Ts);
+            Py : constant Gdouble := Gdouble ((City_Offsets (I).DY + 2)
+                                              * City_Ts);
+         begin
+            if On_Map (Y) and then Explored (Cty.Owner, X, Y) then
+               Render.Draw_Terrain (Cr, Px, Py, Ts, X, Y);
+               if I = 1 then
+                  Render.Draw_City (Cr, Px, Py, Ts, C, False);
+               elsif Cty.Worked (I) then
+                  declare
+                     Yl : constant Yield := Tile_Yield (X, Y, Cty.Owner, C);
+                     Sz : constant Gdouble := 7.0;
+                  begin
+                     Set_Source_Rgba (Cr, 0.0, 0.0, 0.0, 0.35);
+                     Rectangle (Cr, Px + 1.0, Py + Ts - 3.0 * Sz - 4.0,
+                                Ts - 2.0, 3.0 * Sz + 3.0);
+                     Cairo.Fill (Cr);
+                     for F in 1 .. Integer'Min (Yl.Food, 6) loop
+                        Render.Set_RGB (Cr, 0.2, 0.95, 0.2);
+                        Arc (Cr, Px + 2.0 + Gdouble (F - 1) * Sz + Sz / 2.0,
+                             Py + Ts - 3.0 * Sz - 3.0 + Sz / 2.0, Sz / 2.0 - 0.5,
+                             0.0, 2.0 * Pi);
+                        Cairo.Fill (Cr);
+                     end loop;
+                     for F in 1 .. Integer'Min (Yl.Shields, 6) loop
+                        Render.Set_RGB (Cr, 0.85, 0.45, 0.1);
+                        Rectangle (Cr, Px + 2.0 + Gdouble (F - 1) * Sz,
+                                   Py + Ts - 2.0 * Sz - 2.0, Sz - 1.0, Sz - 1.0);
+                        Cairo.Fill (Cr);
+                     end loop;
+                     for F in 1 .. Integer'Min (Yl.Trade, 6) loop
+                        Render.Set_RGB (Cr, 1.0, 0.9, 0.2);
+                        Move_To (Cr, Px + 2.0 + Gdouble (F - 1) * Sz + Sz / 2.0,
+                                 Py + Ts - Sz - 1.0);
+                        Rel_Line_To (Cr, Sz / 2.0, Sz / 2.0);
+                        Rel_Line_To (Cr, -Sz / 2.0, Sz / 2.0);
+                        Rel_Line_To (Cr, -Sz / 2.0, -Sz / 2.0);
+                        Close_Path (Cr);
+                        Cairo.Fill (Cr);
+                     end loop;
+                  end;
+               else
+                  if G.Map (X, Y).Worked_By /= No_City then
+                     Set_Source_Rgba (Cr, 0.6, 0.0, 0.0, 0.35);
+                     Rectangle (Cr, Px, Py, Ts, Ts);
+                     Cairo.Fill (Cr);
+                  end if;
+                  Render.Draw_Fog (Cr, Px, Py, Ts);
+               end if;
+               if I > 1 and then G.Map (X, Y).Units /= No_Unit
+                 and then Visible (Cty.Owner, X, Y)
+                 and then G.Units (G.Map (X, Y).Units).Owner /= Cty.Owner
+               then
+                  Render.Draw_Unit (Cr, Px, Py, Ts, G.Map (X, Y).Units,
+                                    False);
+               end if;
+            end if;
+         end;
+      end loop;
+      return True;
+   end City_Map_Draw;
+
+   procedure Prod_Changed
+     (Self : access Gtk.Combo_Box.Gtk_Combo_Box_Record'Class)
+   is
+      pragma Unreferenced (Self);
+      I : constant Integer := Integer (Prod_Combo.Get_Active) + 1;
+   begin
+      if Updating or else I < 1 or else I > Num_Choices then
+         return;
+      end if;
+      Set_Production (Cur_City, Choices (I));
+      Refresh_City;
+   end Prod_Changed;
+
+   procedure Focus_Changed
+     (Self : access Gtk.Combo_Box.Gtk_Combo_Box_Record'Class)
+   is
+      pragma Unreferenced (Self);
+      I : constant Integer := Integer (Focus_Combo.Get_Active);
+   begin
+      if Updating or else I < 0 then
+         return;
+      end if;
+      G.Cities (Cur_City).Focus := Focus_Kind'Val (I);
+      Assign_Workers (Cur_City);
+      Refresh_City;
+   end Focus_Changed;
+
+   procedure Buy_Clicked (Self : access Gtk_Button_Record'Class) is
+      pragma Unreferenced (Self);
+      C    : constant City_Id := Cur_City;
+      Cost : constant Natural := Buy_Cost (C);
+   begin
+      if Ask ("Buy " & Prod_Name (G.Cities (C).Prod) & " for "
+              & Img (Cost) & " gold?  (treasury: "
+              & Img (G.Players (G.Cities (C).Owner).Gold) & ")")
+      then
+         if Buy (C) then
+            Refresh_City;
+         end if;
+      end if;
+   end Buy_Clicked;
+
+   procedure City_Dialog (C : City_Id) is
+      D     : Gtk_Dialog;
+      Box   : Gtk_Box;
+      Top   : Gtk_Hbox;
+      Right : Gtk_Vbox;
+      Row   : Gtk_Hbox;
+      Frame : Gtk_Frame;
+      R     : Gtk_Response_Type;
+      CR    : City_Rec renames G.Cities (C);
+      S     : City_Stats;
+      Active : Integer := -1;
+   begin
+      if C = No_City or else not CR.Alive then
+         return;
+      end if;
+      Cur_City := C;
+      D := New_Dialog (City_Name (C));
+      Box := D.Get_Content_Area;
+      Gtk_New_Hbox (Top, False, 10);
+      Box.Pack_Start (Top, False, False, 4);
+
+      Gtk_New (City_Map);
+      City_Map.Set_Size_Request (5 * City_Ts, 5 * City_Ts);
+      City_Map.On_Draw (City_Map_Draw'Access);
+      Gtk_New (Frame);
+      Frame.Add (City_Map);
+      Top.Pack_Start (Frame, False, False, 0);
+
+      Gtk_New_Vbox (Right, False, 4);
+      Top.Pack_Start (Right, True, True, 0);
+      City_Info := Make_Label ("", Markup => True);
+      City_Info.Set_Size_Request (380, -1);
+      Right.Pack_Start (City_Info, False, False, 0);
+
+      Gtk_New_Hbox (Row, False, 6);
+      Right.Pack_Start (Row, False, False, 4);
+      Row.Pack_Start (Make_Label ("Citizen focus:"), False, False, 0);
+      Gtk_New (Focus_Combo);
+      Focus_Combo.Append_Text ("Balanced");
+      Focus_Combo.Append_Text ("Food");
+      Focus_Combo.Append_Text ("Production");
+      Focus_Combo.Append_Text ("Trade");
+      Row.Pack_Start (Focus_Combo, False, False, 0);
+
+      Prod_Label := Make_Label ("", Markup => True);
+      Box.Pack_Start (Prod_Label, False, False, 4);
+
+      Gtk_New_Hbox (Row, False, 6);
+      Box.Pack_Start (Row, False, False, 2);
+      Row.Pack_Start (Make_Label ("Change to:"), False, False, 0);
+      Gtk_New (Prod_Combo);
+      Row.Pack_Start (Prod_Combo, True, True, 0);
+      Gtk_New (Buy_Button, "Buy");
+      Row.Pack_Start (Buy_Button, False, False, 0);
+
+      Bld_Label := Make_Label ("", Markup => True);
+      Bld_Label.Set_Size_Request (600, -1);
+      Box.Pack_Start (Bld_Label, False, False, 4);
+      Units_Label := Make_Label ("", Markup => True);
+      Box.Pack_Start (Units_Label, False, False, 4);
+
+      --  production choices
+      Updating := True;
+      Num_Choices := 0;
+      S := Compute (C);
+      for K in Unit_Kind loop
+         if Can_Build_Unit (C, K) and then Num_Choices < Max_Choices then
+            Num_Choices := Num_Choices + 1;
+            Choices (Num_Choices) :=
+              (Is_Unit => True, Unit => K, Building => Barracks);
+         end if;
+      end loop;
+      for B in Building_Kind loop
+         if Can_Build (C, B) and then Num_Choices < Max_Choices then
+            Num_Choices := Num_Choices + 1;
+            Choices (Num_Choices) :=
+              (Is_Unit => False, Unit => Warriors, Building => B);
+         end if;
+      end loop;
+      for I in 1 .. Num_Choices loop
+         declare
+            Pr   : constant Production := Choices (I);
+            Cost : constant Positive := Prod_Cost (C, Pr);
+            Remain : constant Integer := Integer'Max (0, Cost - CR.Shields);
+            T    : constant Integer :=
+              (if S.Shield_Surplus > 0
+               then (Remain + S.Shield_Surplus - 1) / S.Shield_Surplus
+               else -1);
+            Extra : constant String :=
+              (if Pr.Is_Unit then
+                 "  [" & Img (Unit_Table (Pr.Unit).Attack) & "/"
+                 & Img (Unit_Table (Pr.Unit).Defense) & "/"
+                 & Img (Unit_Table (Pr.Unit).Moves) & "]"
+               else
+                 "  - " & Img (Building_Table (Pr.Building).Help)
+                 & (if Pr.Building in Wonder_Kind then " (wonder)" else ""));
+         begin
+            Prod_Combo.Append_Text
+              (Prod_Name (Pr) & " (" & Img (Cost) & ", "
+               & Turns_Text (Integer'Max (T, (if T < 0 then -1 else 1)))
+               & ")" & Extra);
+            if Pr = CR.Prod then
+               Active := I - 1;
+            end if;
+         end;
+      end loop;
+      if Active >= 0 then
+         Prod_Combo.Set_Active (Gint (Active));
+      end if;
+      Focus_Combo.Set_Active (Gint (Focus_Kind'Pos (CR.Focus)));
+      Updating := False;
+      Prod_Combo.On_Changed (Prod_Changed'Access);
+      Focus_Combo.On_Changed (Focus_Changed'Access);
+      Buy_Button.On_Clicked (Buy_Clicked'Access);
+
+      declare
+         W : Gtk_Widget;
+         pragma Unreferenced (W);
+      begin
+         if G.Map (CR.X, CR.Y).Units /= No_Unit then
+            W := D.Add_Button ("Activate units", Gtk_Response_Accept);
+         end if;
+      end;
+      Add_Close (D);
+      Refresh_City;
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+      if R = Gtk_Response_Accept then
+         Activated_City := C;
+      end if;
+      CR.Needs_Choice := False;
+      Cur_City := No_City;
+      Changed;
+   end City_Dialog;
+
+   ------------------------------------------------------------------
+   --  Research
+   ------------------------------------------------------------------
+   Tech_Combo  : Gtk_Combo_Box_Text;
+   Tech_Label  : Gtk_Label;
+   Tech_List   : array (1 .. 64) of Tech_Kind;
+   Num_Techs   : Natural := 0;
+
+   function Enables (T : Tech_Kind) return String is
+      S : Unbounded_String;
+      procedure Add (X : String) is
+      begin
+         if Length (S) > 0 then
+            Append (S, ", ");
+         end if;
+         Append (S, X);
+      end Add;
+   begin
+      for K in Unit_Kind loop
+         if Unit_Table (K).Tech = T then
+            Add (Img (Unit_Table (K).Name) & " (unit)");
+         end if;
+      end loop;
+      for B in Building_Kind loop
+         if Building_Table (B).Tech = T then
+            Add (Img (Building_Table (B).Name)
+                 & (if B in Wonder_Kind then " (wonder)" else ""));
+         end if;
+      end loop;
+      for Gv in Government_Kind loop
+         if Gov_Table (Gv).Tech = T and then Gv /= Anarchy
+           and then Gv /= Despotism
+         then
+            Add (Img (Gov_Table (Gv).Name) & " (government)");
+         end if;
+      end loop;
+      if T = Bridge_Building then
+         Add ("roads on rivers");
+      end if;
+      for O in Real_Tech loop
+         if Tech_Table (O).Req1 = T or else Tech_Table (O).Req2 = T then
+            Add ("leads to " & Img (Tech_Table (O).Name));
+         end if;
+      end loop;
+      if Length (S) = 0 then
+         return "nothing special";
+      end if;
+      return To_String (S);
+   end Enables;
+
+   procedure Tech_Changed
+     (Self : access Gtk.Combo_Box.Gtk_Combo_Box_Record'Class)
+   is
+      pragma Unreferenced (Self);
+      I : constant Integer := Integer (Tech_Combo.Get_Active) + 1;
+   begin
+      if I >= 1 and then I <= Num_Techs then
+         Tech_Label.Set_Text ("Allows: " & Enables (Tech_List (I)));
+      end if;
+   end Tech_Changed;
+
+   procedure Research_Dialog is
+      P   : constant Player_Index := Human;
+      PR  : Player_Rec renames G.Players (P);
+      D   : Gtk_Dialog;
+      Box : Gtk_Box;
+      W   : Gtk_Widget;
+      R   : Gtk_Response_Type;
+      Inc : constant Integer := Research_Income (P);
+      Cost : constant Positive := Tech_Cost (P);
+      Active : Integer := 0;
+      pragma Unreferenced (W);
+   begin
+      Num_Techs := 0;
+      for T in Real_Tech loop
+         if Can_Research (P, T) then
+            Num_Techs := Num_Techs + 1;
+            Tech_List (Num_Techs) := T;
+            if T = PR.Researching then
+               Active := Num_Techs - 1;
+            end if;
+         end if;
+      end loop;
+      if Num_Techs = 0 then
+         Info ("There is nothing left to research. Science now produces "
+               & "Future Technologies.");
+         return;
+      end if;
+      D := New_Dialog ("Science Advisor");
+      Box := D.Get_Content_Area;
+      Box.Pack_Start (Make_Label
+        ("<b>Choose the next technology to research.</b>" & NL
+         & "Progress: " & Img (PR.Bulbs) & "/" & Img (Cost)
+         & " bulbs, +" & Img (Inc) & " per turn"
+         & (if Inc > 0 then " (about "
+              & Img (Integer'Max (1, (Cost - PR.Bulbs + Inc - 1) / Inc))
+              & " turns)" else "") & NL
+         & "Known technologies: " & Img (Known_Count (P)),
+         Markup => True), False, False, 4);
+      Gtk_New (Tech_Combo);
+      for I in 1 .. Num_Techs loop
+         Tech_Combo.Append_Text (Img (Tech_Table (Tech_List (I)).Name));
+      end loop;
+      Box.Pack_Start (Tech_Combo, False, False, 4);
+      Tech_Label := Make_Label ("");
+      Tech_Label.Set_Size_Request (420, -1);
+      Box.Pack_Start (Tech_Label, False, False, 4);
+      Tech_Combo.On_Changed (Tech_Changed'Access);
+      Tech_Combo.Set_Active (Gint (Active));
+      W := D.Add_Button ("Research", Gtk_Response_OK);
+      D.Show_All;
+      R := D.Run;
+      if R = Gtk_Response_OK or else PR.Researching = No_Tech then
+         declare
+            I : constant Integer := Integer (Tech_Combo.Get_Active) + 1;
+         begin
+            if I >= 1 and then I <= Num_Techs then
+               PR.Researching := Tech_List (I);
+            end if;
+         end;
+      end if;
+      D.Destroy;
+      Changed;
+   end Research_Dialog;
+
+   ------------------------------------------------------------------
+   --  Taxes
+   ------------------------------------------------------------------
+   procedure Tax_Dialog is
+      P   : constant Player_Index := Human;
+      PR  : Player_Rec renames G.Players (P);
+      Max : constant Natural := Gov_Table (PR.Gov).Max_Rate;
+      D   : Gtk_Dialog;
+      Box : Gtk_Box;
+      Tax, Lux : Gtk_Spin_Button;
+      W   : Gtk_Widget;
+      R   : Gtk_Response_Type;
+      pragma Unreferenced (W);
+   begin
+      if PR.Gov = Anarchy then
+         Info ("During Anarchy there are no taxes and no science.");
+         return;
+      end if;
+      D := New_Dialog ("Tax Rates");
+      Box := D.Get_Content_Area;
+      Box.Pack_Start (Make_Label
+        ("Trade is split between taxes (gold), luxuries (happiness) and"
+         & " science. The rest goes to science." & NL
+         & "Maximum rate under " & Img (Gov_Table (PR.Gov).Name) & ": "
+         & Img (Max * 10) & "%" & NL
+         & "Current: tax " & Img (PR.Tax * 10) & "%, lux "
+         & Img (PR.Lux * 10) & "%, science "
+         & Img ((10 - PR.Tax - PR.Lux) * 10) & "%" & NL
+         & "Income: " & Img (Gold_Income (P)) & " gold, "
+         & Img (Research_Income (P)) & " bulbs per turn."),
+         False, False, 4);
+      Box.Pack_Start (Make_Label ("Tax (x10%):"), False, False, 2);
+      Gtk_New (Tax, 0.0, Gdouble (Max), 1.0);
+      Tax.Set_Value (Gdouble (PR.Tax));
+      Box.Pack_Start (Tax, False, False, 2);
+      Box.Pack_Start (Make_Label ("Luxury (x10%):"), False, False, 2);
+      Gtk_New (Lux, 0.0, Gdouble (Max), 1.0);
+      Lux.Set_Value (Gdouble (PR.Lux));
+      Box.Pack_Start (Lux, False, False, 2);
+      W := D.Add_Button ("Cancel", Gtk_Response_Cancel);
+      W := D.Add_Button ("Apply", Gtk_Response_OK);
+      D.Show_All;
+      R := D.Run;
+      if R = Gtk_Response_OK then
+         PR.Tax := Natural (Tax.Get_Value_As_Int);
+         PR.Lux := Natural (Lux.Get_Value_As_Int);
+         if PR.Tax + PR.Lux > 10 then
+            PR.Lux := 10 - PR.Tax;
+         end if;
+         Clamp_Rates (P);
+         for C in City_Index loop
+            if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+               Assign_Workers (C);
+            end if;
+         end loop;
+      end if;
+      D.Destroy;
+      Changed;
+   end Tax_Dialog;
+
+   ------------------------------------------------------------------
+   --  Government
+   ------------------------------------------------------------------
+   function Gov_Help (Gv : Government_Kind) return String is
+   begin
+      case Gv is
+         when Anarchy =>
+            return "No taxes or science.";
+         when Despotism =>
+            return "-1 on tiles producing more than 2. 3 free units/city."
+              & " Martial law.";
+         when Monarchy =>
+            return "No tile penalty, max rate 70%, 3 free units/city,"
+              & " martial law.";
+         when Republic =>
+            return "+1 trade on tiles with trade, max rate 80%. Every unit "
+              & "costs a shield; units far from home cause unhappiness.";
+         when Democracy =>
+            return "+1 trade, very low corruption, max rate 90%. Units "
+              & "abroad cause 2 unhappy each.";
+      end case;
+   end Gov_Help;
+
+   procedure Revolution_Dialog is
+      P   : constant Player_Index := Human;
+      PR  : Player_Rec renames G.Players (P);
+      D   : Gtk_Dialog;
+      Box : Gtk_Box;
+      Cmb : Gtk_Combo_Box_Text;
+      Opts : array (1 .. 5) of Government_Kind := (others => Despotism);
+      N   : Natural := 0;
+      W   : Gtk_Widget;
+      R   : Gtk_Response_Type;
+      Txt : Unbounded_String;
+      pragma Unreferenced (W);
+   begin
+      for Gv in Government_Kind loop
+         if Can_Use_Gov (P, Gv) and then Gv /= PR.Gov then
+            N := N + 1;
+            Opts (N) := Gv;
+         end if;
+         if Gv /= Anarchy then
+            Append (Txt, Img (Gov_Table (Gv).Name) & ": " & Gov_Help (Gv)
+                    & (if Can_Use_Gov (P, Gv) then "" else
+                         "  (needs " & Img (Tech_Table (Gov_Table (Gv).Tech)
+                                            .Name) & ")") & NL);
+         end if;
+      end loop;
+      if PR.Gov = Anarchy then
+         Info ("Your people are in Anarchy. A new government ("
+               & Img (Gov_Table (PR.Target_Gov).Name) & ") will be formed in "
+               & Img (PR.Anarchy_Turns) & " turn(s).");
+         return;
+      end if;
+      if N = 0 then
+         Info ("You know no other form of government yet." & NL & NL
+               & To_String (Txt));
+         return;
+      end if;
+      D := New_Dialog ("Revolution");
+      Box := D.Get_Content_Area;
+      Box.Pack_Start (Make_Label
+        ("Current government: " & Img (Gov_Table (PR.Gov).Name) & NL & NL
+         & To_String (Txt) & NL
+         & "A revolution causes 2 turns of Anarchy."), False, False, 4);
+      Gtk_New (Cmb);
+      for I in 1 .. N loop
+         Cmb.Append_Text (Img (Gov_Table (Opts (I)).Name));
+      end loop;
+      Cmb.Set_Active (Gint (N - 1));
+      Box.Pack_Start (Cmb, False, False, 4);
+      W := D.Add_Button ("Cancel", Gtk_Response_Cancel);
+      W := D.Add_Button ("Revolution!", Gtk_Response_OK);
+      D.Show_All;
+      R := D.Run;
+      if R = Gtk_Response_OK and then Cmb.Get_Active >= 0 then
+         Start_Revolution (P, Opts (Integer (Cmb.Get_Active) + 1));
+      end if;
+      D.Destroy;
+      Changed;
+   end Revolution_Dialog;
+
+   ------------------------------------------------------------------
+   --  Diplomacy
+   ------------------------------------------------------------------
+   Dip_Buttons : array (Player_Index) of Gtk_Button := (others => null);
+   Dip_Dialog  : Gtk_Dialog;
+   Dip_Choice  : Player_Id := No_Player;
+
+   procedure Dip_Clicked (Self : access Gtk_Button_Record'Class) is
+   begin
+      for P in Player_Index loop
+         if Dip_Buttons (P) /= null and then Gtk_Button (Self) = Dip_Buttons (P)
+         then
+            Dip_Choice := P;
+         end if;
+      end loop;
+      Dip_Dialog.Response (Gtk_Response_OK);
+   end Dip_Clicked;
+
+   procedure Diplomacy_Dialog is
+      Box : Gtk_Box;
+      Row : Gtk_Hbox;
+      R   : Gtk_Response_Type;
+      Any : Boolean := False;
+      pragma Unreferenced (R);
+   begin
+      Dip_Dialog := New_Dialog ("Diplomacy");
+      Box := Dip_Dialog.Get_Content_Area;
+      Box.Pack_Start (Make_Label ("<b>Foreign Affairs</b>", Markup => True),
+                      False, False, 4);
+      Dip_Buttons := (others => null);
+      Dip_Choice := No_Player;
+      for Q in 2 .. G.Num_Players loop
+         if Is_Alive (Q)
+           and then G.Players (Human).Relations (Q) /= No_Contact
+         then
+            Any := True;
+            Gtk_New_Hbox (Row, False, 8);
+            Box.Pack_Start (Row, False, False, 2);
+            declare
+               Rel : constant Relation_Kind := G.Players (Human).Relations (Q);
+               L   : constant Gtk_Label := Make_Label
+                 ("<b>" & Civ_Name (Q) & "</b> ("
+                  & Img (Gov_Table (G.Players (Q).Gov).Name) & ")  "
+                  & (if Rel = War then
+                       "<span foreground='red'>AT WAR</span>"
+                     else "at peace")
+                  & "  - " & AI.Attitude (Q) & ", "
+                  & Img (City_Count (Q)) & " cities, military "
+                  & Img (Strength (Q)) & " (yours "
+                  & Img (Strength (Human)) & ")", Markup => True);
+            begin
+               L.Set_Size_Request (460, -1);
+               Row.Pack_Start (L, True, True, 0);
+               if Rel = War then
+                  Gtk_New (Dip_Buttons (Q), "Propose peace");
+               else
+                  Gtk_New (Dip_Buttons (Q), "Declare war");
+               end if;
+               Dip_Buttons (Q).On_Clicked (Dip_Clicked'Access);
+               Row.Pack_Start (Dip_Buttons (Q), False, False, 0);
+            end;
+         end if;
+      end loop;
+      if not Any then
+         Box.Pack_Start (Make_Label
+           ("You have not met any other civilization yet."),
+           False, False, 4);
+      end if;
+      Add_Close (Dip_Dialog);
+      Dip_Dialog.Show_All;
+      R := Dip_Dialog.Run;
+      Dip_Dialog.Destroy;
+      Dip_Buttons := (others => null);
+      if Dip_Choice /= No_Player then
+         declare
+            Q : constant Player_Index := Dip_Choice;
+         begin
+            if G.Players (Human).Relations (Q) = War then
+               if AI.Accepts_Peace (Q, Human) then
+                  Make_Peace (Human, Q);
+                  Info ("The " & Civ_Name (Q) & " accept your offer of peace.");
+               else
+                  G.Players (Q).Relation_Age (Human) :=
+                    Natural'Min (G.Players (Q).Relation_Age (Human), 4);
+                  Info ("The " & Civ_Name (Q) & " laugh at your proposal.");
+               end if;
+            elsif Ask ("Really declare war on the " & Civ_Name (Q) & "?") then
+               Declare_War (Human, Q);
+            end if;
+         end;
+      end if;
+      Changed;
+   end Diplomacy_Dialog;
+
+   ------------------------------------------------------------------
+   --  Reports
+   ------------------------------------------------------------------
+   Rep_Buttons : array (City_Index) of Gtk_Button := (others => null);
+   Rep_Dialog  : Gtk_Dialog;
+   Rep_Choice  : City_Id := No_City;
+
+   procedure Rep_Clicked (Self : access Gtk_Button_Record'Class) is
+   begin
+      for C in City_Index loop
+         if Rep_Buttons (C) /= null and then Gtk_Button (Self) = Rep_Buttons (C)
+         then
+            Rep_Choice := C;
+         end if;
+      end loop;
+      Rep_Dialog.Response (Gtk_Response_OK);
+   end Rep_Clicked;
+
+   procedure Cities_Report is
+      Box : Gtk_Box;
+      Inner : Gtk_Vbox;
+      SW  : Gtk_Scrolled_Window;
+      R   : Gtk_Response_Type;
+   begin
+      loop
+         Rep_Dialog := New_Dialog ("Cities");
+         Rep_Dialog.Set_Default_Size (640, 480);
+         Box := Rep_Dialog.Get_Content_Area;
+         Gtk_New (SW);
+         SW.Set_Policy (Policy_Never, Policy_Automatic);
+         Box.Pack_Start (SW, True, True, 0);
+         Gtk_New_Vbox (Inner, False, 2);
+         SW.Add (Inner);
+         Rep_Buttons := (others => null);
+         Rep_Choice := No_City;
+         for C in City_Index loop
+            if G.Cities (C).Alive and then G.Cities (C).Owner = Human then
+               declare
+                  S : constant City_Stats := Compute (C);
+                  CR : City_Rec renames G.Cities (C);
+               begin
+                  Gtk_New (Rep_Buttons (C),
+                           City_Name (C) & " (" & Img (CR.Size) & ")   food "
+                           & Img (S.Food_Surplus) & ", shields "
+                           & Img (S.Shield_Surplus) & ", trade "
+                           & Img (S.Trade) & "   -> " & Prod_Name (CR.Prod)
+                           & " " & Img (CR.Shields) & "/"
+                           & Img (Prod_Cost (C, CR.Prod))
+                           & (if S.Disorder then "   DISORDER" else ""));
+                  Rep_Buttons (C).Set_Relief (Relief_None);
+                  Rep_Buttons (C).On_Clicked (Rep_Clicked'Access);
+                  Inner.Pack_Start (Rep_Buttons (C), False, False, 0);
+               end;
+            end if;
+         end loop;
+         Add_Close (Rep_Dialog);
+         Rep_Dialog.Show_All;
+         R := Rep_Dialog.Run;
+         Rep_Dialog.Destroy;
+         Rep_Buttons := (others => null);
+         exit when R /= Gtk_Response_OK or else Rep_Choice = No_City;
+         City_Dialog (Rep_Choice);
+      end loop;
+   end Cities_Report;
+
+   procedure Civ_Report is
+      Txt : Unbounded_String;
+      D   : Gtk_Dialog;
+      R   : Gtk_Response_Type;
+      pragma Unreferenced (R);
+   begin
+      Append (Txt, "<b>The known world in " & Year_String (G.Turn)
+              & "</b>" & NL & NL);
+      for P in 1 .. G.Num_Players loop
+         if P = Human or else G.Players (Human).Relations (P) /= No_Contact
+         then
+            Append (Txt, "<b>" & Civ_Name (P) & "</b>"
+                    & (if P = Human then " (you)" else "")
+                    & (if not G.Players (P).Alive then "  - destroyed" else "")
+                    & NL);
+            if G.Players (P).Alive then
+               Append (Txt, "   " & Img (Gov_Table (G.Players (P).Gov).Name)
+                       & ", " & Img (City_Count (P)) & " cities, "
+                       & Img (Total_Citizens (P)) & " citizens, "
+                       & Img (Known_Count (P)) & " techs, score "
+                       & Img (Score (P)) & NL);
+            end if;
+         else
+            Append (Txt, "<i>an unknown civilization</i>" & NL);
+         end if;
+      end loop;
+      Append (Txt, NL & "<b>Wonders of the world</b>" & NL);
+      for W in Wonder_Kind loop
+         Append (Txt, "   " & Img (Building_Table (W).Name) & ": ");
+         if G.Wonders (W) = No_City then
+            Append (Txt, "not built");
+         elsif G.Cities (G.Wonders (W)).Alive
+           and then G.Cities (G.Wonders (W)).Buildings (W)
+         then
+            Append (Txt, City_Name (G.Wonders (W)) & " ("
+                    & Civ_Name (G.Cities (G.Wonders (W)).Owner) & ")");
+         else
+            Append (Txt, "destroyed");
+         end if;
+         Append (Txt, NL);
+      end loop;
+      D := New_Dialog ("Civilizations");
+      declare
+         L : constant Gtk_Label := Make_Label (To_String (Txt), Markup => True);
+      begin
+         L.Set_Size_Request (480, -1);
+         D.Get_Content_Area.Pack_Start (L, False, False, 4);
+      end;
+      Add_Close (D);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+   end Civ_Report;
+
+   procedure Help_Dialog is
+      D : Gtk_Dialog;
+      R : Gtk_Response_Type;
+      pragma Unreferenced (R);
+   begin
+      D := New_Dialog ("Help");
+      D.Get_Content_Area.Pack_Start (Make_Label
+        ("<b>Moving units</b>" & NL
+         & "  Arrow keys / numeric keypad (1-9) / Home End PgUp PgDn" & NL
+         & "  Right-click a tile: go there.  G then click: go to." & NL
+         & "  Moving into an enemy attacks it." & NL & NL
+         & "<b>Unit orders</b>" & NL
+         & "  B  build city          F  fortify / sentry" & NL
+         & "  R  build road          I  irrigate (or clear forest/jungle/swamp)"
+         & NL
+         & "  M  build mine          A  automate settlers" & NL
+         & "  X  explore             S  sentry" & NL
+         & "  Space  skip this turn  W  wait (next unit)" & NL
+         & "  U  wake units on ship  L  load onto ship in city" & NL
+         & "  Shift+D  disband       C  centre map on unit" & NL & NL
+         & "<b>Other</b>" & NL
+         & "  Enter  end turn        N  next unit" & NL
+         & "  + / -  zoom            T  tax rates" & NL
+         & "  Click own city: city screen.  Click a stack: cycle units." & NL
+         & "  Middle-click: centre map.  Click the mini-map to scroll." & NL
+         & NL & "<b>Tips</b>" & NL
+         & "  Despotism penalises tiles making more than 2 of anything;" & NL
+         & "  research Monarchy early.  Keep a defender in every city." & NL
+         & "  Hills and rivers make great city sites.  Fortified units "
+         & "on hills" & NL
+         & "  are very hard to dislodge.  Walls triple defence.",
+         Markup => True), False, False, 4);
+      Add_Close (D);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+   end Help_Dialog;
+
+end UI_Dialogs;

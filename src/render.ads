@@ -1,0 +1,31 @@
+--  Cairo drawing of map elements, shared by the main map and dialogs.
+
+with Cairo;
+with Glib; use Glib;
+with Civ_Types; use Civ_Types;
+
+package Render is
+
+   procedure Set_RGB (Cr : Cairo.Cairo_Context; R, G, B : Float);
+   procedure Set_Player_Color (Cr : Cairo.Cairo_Context; P : Player_Id);
+   procedure Text_Centered
+     (Cr : Cairo.Cairo_Context; Cx, Cy : Gdouble; S : String);
+   procedure Text_Outlined
+     (Cr : Cairo.Cairo_Context; Cx, Cy : Gdouble; S : String);
+
+   procedure Draw_Terrain
+     (Cr : Cairo.Cairo_Context; Px, Py, Ts : Gdouble; X, Y : Integer);
+   procedure Draw_City
+     (Cr : Cairo.Cairo_Context; Px, Py, Ts : Gdouble; C : City_Id;
+      Occupied : Boolean);
+   procedure Draw_City_Name
+     (Cr : Cairo.Cairo_Context; Px, Py, Ts : Gdouble; C : City_Id);
+   procedure Draw_Unit
+     (Cr : Cairo.Cairo_Context; Px, Py, Ts : Gdouble; U : Unit_Id;
+      Stacked : Boolean; Highlight : Boolean := False);
+   procedure Draw_Fog (Cr : Cairo.Cairo_Context; Px, Py, Ts : Gdouble);
+
+   function Terrain_Color (T : Terrain_Kind; R, G, B : out Float)
+     return Boolean;
+
+end Render;

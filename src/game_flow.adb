@@ -1,0 +1,103 @@
+with Ada.Streams.Stream_IO;
+with Civ_Types; use Civ_Types;
+with World; use World;
+with Logic;
+with AI;
+
+package body Game_Flow is
+
+   Magic : constant Integer := 16#71F0_0003#;
+
+   function Status return Outcome is
+      Others_Alive : Boolean := False;
+   begin
+      if not G.Players (Human).Alive then
+         return Defeat;
+      end if;
+      for P in 2 .. G.Num_Players loop
+         if G.Players (P).Alive then
+            Others_Alive := True;
+         end if;
+      end loop;
+      if not Others_Alive then
+         return Victory;
+      end if;
+      if G.Turn >= Last_Turn then
+         return Time_Up;
+      end if;
+      return Playing;
+   end Status;
+
+   procedure End_Human_Turn is
+   begin
+      if G.Game_Over then
+         return;
+      end if;
+      for P in 2 .. G.Num_Players loop
+         if G.Players (P).Alive then
+            Logic.Begin_Turn (P);
+            AI.Play_Turn (P);
+         end if;
+      end loop;
+      for P in 1 .. G.Num_Players loop
+         Logic.Check_Player (P);
+      end loop;
+      G.Turn := G.Turn + 1;
+      if Status /= Playing then
+         G.Game_Over := True;
+         return;
+      end if;
+      Logic.Begin_Turn (Human);
+      Logic.Run_Orders (Human);
+      Update_Visibility (Human);
+   end End_Human_Turn;
+
+   function Save_Game (Path : String) return Boolean is
+      use Ada.Streams.Stream_IO;
+      F : File_Type;
+   begin
+      Create (F, Out_File, Path);
+      Integer'Write (Stream (F), Magic);
+      Game_State'Write (Stream (F), G);
+      Close (F);
+      return True;
+   exception
+      when others =>
+         if Is_Open (F) then
+            Close (F);
+         end if;
+         return False;
+   end Save_Game;
+
+   type State_Access is access Game_State;
+   Temp : State_Access := null;
+
+   function Load_Game (Path : String) return Boolean is
+      use Ada.Streams.Stream_IO;
+      F : File_Type;
+      M : Integer;
+   begin
+      if Temp = null then
+         Temp := new Game_State;
+      end if;
+      Open (F, In_File, Path);
+      Integer'Read (Stream (F), M);
+      if M /= Magic then
+         Close (F);
+         return False;
+      end if;
+      Game_State'Read (Stream (F), Temp.all);
+      Close (F);
+      G := Temp.all;
+      Clear_Messages;
+      Message (Human, "Game loaded.");
+      return True;
+   exception
+      when others =>
+         if Is_Open (F) then
+            Close (F);
+         end if;
+         return False;
+   end Load_Game;
+
+end Game_Flow;

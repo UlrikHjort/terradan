@@ -1,0 +1,2104 @@
+with World; use World;
+with Paths;
+with Rng;
+
+package body Logic is
+
+   procedure Notify (Text : String) is
+   begin
+      Message (Human, Text);
+      if Notify_Human /= null then
+         Notify_Human (Text);
+      end if;
+   end Notify;
+
+   ------------------------------------------------------------------
+   --  Tiles
+   ------------------------------------------------------------------
+   function Tile_Yield
+     (X, Y : Integer; P : Player_Id; C : City_Id) return Yield
+   is
+      WX   : constant Integer := Wrap_X (X);
+      T    : Tile_Rec renames G.Map (WX, Y);
+      Info : Terrain_Info renames Terrain_Table (T.Terrain);
+      R    : Yield := Info.Base;
+      Center : constant Boolean :=
+        C /= No_City and then G.Cities (C).X = WX and then G.Cities (C).Y = Y;
+   begin
+      if T.Special then
+         R := R + Info.Bonus;
+      end if;
+      if T.River then
+         R.Trade := R.Trade + 1;
+      end if;
+      if T.Road and then Info.Road_Trade then
+         R.Trade := R.Trade + 1;
+      end if;
+      if T.Irrigation or else (Center and then Info.Irr_Bonus > 0) then
+         R.Food := R.Food + Info.Irr_Bonus;
+      end if;
+      if T.Mine then
+         R.Shields := R.Shields + Info.Mine_Bonus;
+      end if;
+      if T.Terrain = Ocean and then C /= No_City then
+         if Has_Building (C, Harbour) then
+            R.Food := R.Food + 1;
+         end if;
+         if G.Cities (C).Buildings (Colossus) then
+            R.Trade := R.Trade + 1;
+         end if;
+      end if;
+      if Center and then R.Shields = 0 then
+         R.Shields := 1;
+      end if;
+      if P /= No_Player then
+         declare
+            Gov : Gov_Info renames Gov_Table (G.Players (P).Gov);
+         begin
+            if Gov.Tile_Penalty then
+               if R.Food > 2 then
+                  R.Food := R.Food - 1;
+               end if;
+               if R.Shields > 2 then
+                  R.Shields := R.Shields - 1;
+               end if;
+               if R.Trade > 2 then
+                  R.Trade := R.Trade - 1;
+               end if;
+            end if;
+            if Gov.Trade_Bonus and then R.Trade > 0 then
+               R.Trade := R.Trade + 1;
+            end if;
+         end;
+      end if;
+      return R;
+   end Tile_Yield;
+
+   ------------------------------------------------------------------
+   --  Cities
+   ------------------------------------------------------------------
+   function Food_Box (Size : Natural) return Natural is
+   begin
+      return (Size + 1) * 10;
+   end Food_Box;
+
+   function Max_Size (C : City_Id) return Natural is
+   begin
+      if Has_Building (C, Aqueduct) then
+         return 20;
+      else
+         return 8;
+      end if;
+   end Max_Size;
+
+   function Content_Base (P : Player_Index) return Integer is
+      Base : Integer := 4;
+      N    : constant Natural := City_Count (P);
+      Lim  : Natural;
+   begin
+      if G.Players (P).Is_Human then
+         Base := 5 - G.Difficulty;
+      end if;
+      case G.Players (P).Gov is
+         when Anarchy | Despotism => Lim := 8;
+         when Monarchy            => Lim := 11;
+         when Republic            => Lim := 14;
+         when Democracy           => Lim := 18;
+      end case;
+      if N > Lim then
+         Base := Base - (1 + (N - Lim - 1) / 6);
+      end if;
+      return Integer'Max (0, Base);
+   end Content_Base;
+
+   function Compute (C : City_Id) return City_Stats is
+      CR  : City_Rec renames G.Cities (C);
+      P   : constant Player_Index := CR.Owner;
+      PR  : Player_Rec renames G.Players (P);
+      Gov : Gov_Info renames Gov_Table (PR.Gov);
+      S   : City_Stats;
+      Y   : Yield;
+      Settlers_N : Natural := 0;
+      Workers    : Integer;
+      Net, Lux   : Integer;
+      Cap        : City_Id;
+      Martial    : Natural := 0;
+      Aggressive : Natural := 0;
+      Cur        : Unit_Id;
+
+      procedure Make_Content (N : Integer) is
+         M : constant Integer := Integer'Min (N, S.Unhappy);
+      begin
+         if M > 0 then
+            S.Unhappy := S.Unhappy - M;
+            S.Content := S.Content + M;
+         end if;
+      end Make_Content;
+   begin
+      for I in 1 .. Num_Radius loop
+         if CR.Worked (I) and then On_Map (City_Tile_Y (C, I)) then
+            Y := Tile_Yield (City_Tile_X (C, I), City_Tile_Y (C, I), P, C);
+            S.Food := S.Food + Y.Food;
+            S.Shields := S.Shields + Y.Shields;
+            S.Trade := S.Trade + Y.Trade;
+         end if;
+      end loop;
+
+      --  supported units
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Home = C then
+            S.Supported := S.Supported + 1;
+            if G.Units (U).Kind = Settlers then
+               Settlers_N := Settlers_N + 1;
+            end if;
+         end if;
+      end loop;
+      S.Free_Units := Gov.Free_Units;
+      S.Shield_Upkeep := Integer'Max (0, S.Supported - S.Free_Units);
+      S.Food_Upkeep := 2 * CR.Size + Settlers_N * Gov.Settler_Food;
+      S.Food_Surplus := S.Food - S.Food_Upkeep;
+
+      if CR.Buildings (Pyramids) then
+         S.Shields := S.Shields + S.Shields / 4;
+      end if;
+      S.Shield_Surplus := S.Shields - S.Shield_Upkeep;
+
+      --  corruption
+      Cap := Capital (P);
+      if CR.Buildings (Palace) then
+         S.Corruption := 0;
+      else
+         declare
+            D : Integer := 20;
+         begin
+            if Cap /= No_City then
+               D := Dist (CR.X, CR.Y, G.Cities (Cap).X, G.Cities (Cap).Y);
+            end if;
+            S.Corruption := S.Trade * D * Gov.Corruption / 100;
+            if Has_Building (C, Courthouse) then
+               S.Corruption := S.Corruption / 2;
+            end if;
+            S.Corruption := Integer'Min (S.Corruption, S.Trade);
+         end;
+      end if;
+      Net := S.Trade - S.Corruption;
+
+      if PR.Gov = Anarchy then
+         S.Lux := Net;
+         S.Tax := 0;
+         S.Sci := 0;
+      else
+         S.Lux := Net * PR.Lux / 10;
+         S.Tax := Net * PR.Tax / 10;
+         S.Sci := Net - S.Lux - S.Tax;
+      end if;
+      S.Lux := S.Lux + 2 * CR.Entertainers;
+
+      if Has_Building (C, Marketplace) then
+         S.Tax := S.Tax + S.Tax / 2;
+         S.Lux := S.Lux + S.Lux / 2;
+      end if;
+      if Has_Building (C, Bank) then
+         S.Tax := S.Tax + S.Tax / 2;
+         S.Lux := S.Lux + S.Lux / 2;
+      end if;
+      declare
+         Base_Sci : constant Integer := S.Sci;
+      begin
+         if Has_Building (C, Library) then
+            S.Sci := S.Sci + Base_Sci / 2;
+         end if;
+         if Has_Building (C, University_B) then
+            S.Sci := S.Sci + Base_Sci / 2;
+         end if;
+         if CR.Buildings (Copernicus) then
+            S.Sci := S.Sci + Base_Sci;
+         end if;
+         if CR.Buildings (Newton_College) then
+            S.Sci := S.Sci + Base_Sci;
+         end if;
+      end;
+
+      for B in Building_Kind loop
+         if CR.Buildings (B) then
+            S.Building_Upkeep := S.Building_Upkeep
+              + Building_Table (B).Upkeep;
+         end if;
+      end loop;
+
+      --  happiness
+      S.Entertainers := CR.Entertainers;
+      Workers := Integer (CR.Size) - Integer (CR.Entertainers);
+      S.Unhappy := Integer'Max (0, Workers - Content_Base (P));
+      S.Content := Workers - S.Unhappy;
+      S.Happy := 0;
+
+      Lux := S.Lux;
+      while Lux >= 2 loop
+         if S.Content > 0 then
+            S.Content := S.Content - 1;
+            S.Happy := S.Happy + 1;
+         elsif S.Unhappy > 0 then
+            S.Unhappy := S.Unhappy - 1;
+            S.Content := S.Content + 1;
+         else
+            exit;
+         end if;
+         Lux := Lux - 2;
+      end loop;
+
+      if Has_Building (C, Temple) then
+         Make_Content (2);
+      end if;
+      if Has_Building (C, Colosseum) then
+         Make_Content (3);
+      end if;
+      if Has_Building (C, Cathedral) then
+         Make_Content (3);
+      end if;
+      if Owns_Wonder (P, Hanging_Gardens) then
+         Make_Content (1);
+      end if;
+
+      if Gov.Martial_Law then
+         Cur := G.Map (CR.X, CR.Y).Units;
+         while Cur /= No_Unit loop
+            if Is_Military (Cur) and then not Is_Ship (Cur) then
+               Martial := Martial + 1;
+            end if;
+            Cur := G.Units (Cur).Next;
+         end loop;
+         Make_Content (Natural'Min (Martial, 3));
+      end if;
+
+      if Gov.War_Unhappy > 0 then
+         for U in Unit_Index loop
+            if G.Units (U).Alive and then G.Units (U).Home = C
+              and then Is_Military (U)
+              and then Unit_Table (G.Units (U).Kind).Attack > 0
+              and then City_At (G.Units (U).X, G.Units (U).Y) = No_City
+            then
+               declare
+                  NC : constant City_Id :=
+                    Nearest_City (P, G.Units (U).X, G.Units (U).Y);
+               begin
+                  if NC = No_City
+                    or else Dist (G.Units (U).X, G.Units (U).Y,
+                                  G.Cities (NC).X, G.Cities (NC).Y) > 3
+                  then
+                     Aggressive := Aggressive + Gov.War_Unhappy;
+                  end if;
+               end;
+            end if;
+         end loop;
+         for I in 1 .. Aggressive loop
+            if S.Content > 0 then
+               S.Content := S.Content - 1;
+               S.Unhappy := S.Unhappy + 1;
+            elsif S.Happy > 0 then
+               S.Happy := S.Happy - 1;
+               S.Unhappy := S.Unhappy + 1;
+            end if;
+         end loop;
+      end if;
+
+      S.Disorder := S.Unhappy > S.Happy;
+      if S.Disorder then
+         S.Tax := 0;
+         S.Sci := 0;
+         S.Shield_Surplus := Integer'Min (0, S.Shield_Surplus);
+      end if;
+      return S;
+   end Compute;
+
+   procedure Assign_Workers (C : City_Id) is
+      CR : City_Rec renames G.Cities (C);
+      P  : constant Player_Index := CR.Owner;
+      Ws, Wt : Integer := 3;
+      Scores : array (1 .. Num_Radius) of Integer := (others => 0);
+      S : City_Stats;
+
+      function Available (I : Positive) return Boolean is
+         X : constant Integer := City_Tile_X (C, I);
+         Y : constant Integer := City_Tile_Y (C, I);
+         Own : Player_Id;
+      begin
+         if not On_Map (Y) then
+            return False;
+         end if;
+         if G.Map (X, Y).Worked_By /= No_City then
+            return False;
+         end if;
+         Own := Tile_Owner (X, Y);
+         if Own /= No_Player and then Own /= P then
+            return False;
+         end if;
+         return Explored (P, X, Y);
+      end Available;
+
+      procedure Release is
+      begin
+         for I in 2 .. Num_Radius loop
+            if CR.Worked (I) then
+               declare
+                  X : constant Integer := City_Tile_X (C, I);
+                  Y : constant Integer := City_Tile_Y (C, I);
+               begin
+                  if On_Map (Y) and then G.Map (X, Y).Worked_By = C then
+                     G.Map (X, Y).Worked_By := No_City;
+                  end if;
+               end;
+            end if;
+            CR.Worked (I) := False;
+         end loop;
+         CR.Worked (1) := True;
+         G.Map (CR.X, CR.Y).Worked_By := C;
+      end Release;
+
+      Yields : array (1 .. Num_Radius) of Yield;
+      Food_Upkeep : Integer := 2 * CR.Size;
+      Wf_Hi, Wf_Lo : Integer := 6;
+      Want_Surplus : Integer := 2;
+
+      --  Greedy: food is valued highly until the city reaches its desired
+      --  food surplus, after which shields and trade dominate.
+      procedure Pick is
+         Best   : Natural;
+         Best_V : Integer;
+         V      : Integer;
+         Count  : Natural := 0;
+         Food   : Integer;
+      begin
+         Release;
+         for I in 2 .. Num_Radius loop
+            if Available (I) then
+               Yields (I) :=
+                 Tile_Yield (City_Tile_X (C, I), City_Tile_Y (C, I), P, C);
+               Scores (I) := 1;
+            else
+               Scores (I) := -1;
+            end if;
+         end loop;
+         Food := Tile_Yield (CR.X, CR.Y, P, C).Food;
+         while Count < CR.Size loop
+            Best := 0;
+            Best_V := Integer'First;
+            for I in 2 .. Num_Radius loop
+               if Scores (I) > 0 and then not CR.Worked (I) then
+                  V := Yields (I).Shields * Ws + Yields (I).Trade * Wt
+                    + Yields (I).Food
+                      * (if Food < Food_Upkeep + Want_Surplus
+                         then Wf_Hi else Wf_Lo);
+                  if V > Best_V then
+                     Best_V := V;
+                     Best := I;
+                  end if;
+               end if;
+            end loop;
+            exit when Best = 0;
+            CR.Worked (Best) := True;
+            Scores (Best) := Best_V + 1;
+            Food := Food + Yields (Best).Food;
+            G.Map (City_Tile_X (C, Best), City_Tile_Y (C, Best)).Worked_By
+              := C;
+            Count := Count + 1;
+         end loop;
+         CR.Entertainers := CR.Size - Count;
+      end Pick;
+
+      procedure Set_Weights (F : Focus_Kind) is
+      begin
+         case F is
+            when Balanced     =>
+               Wf_Hi := 8; Wf_Lo := 2; Ws := 4; Wt := 3;
+               Want_Surplus := 2 + CR.Size / 4;
+            when Food_Focus   =>
+               Wf_Hi := 10; Wf_Lo := 10; Ws := 2; Wt := 1;
+               Want_Surplus := 99;
+            when Shield_Focus =>
+               Wf_Hi := 8; Wf_Lo := 1; Ws := 8; Wt := 2;
+               Want_Surplus := 1;
+            when Trade_Focus  =>
+               Wf_Hi := 8; Wf_Lo := 1; Ws := 2; Wt := 7;
+               Want_Surplus := 1;
+         end case;
+         if CR.Size >= Max_Size (C) then
+            Want_Surplus := 0;
+            Wf_Lo := 0;
+         end if;
+      end Set_Weights;
+
+      Guard : Natural := 0;
+   begin
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Home = C
+           and then G.Units (U).Kind = Settlers
+         then
+            Food_Upkeep := Food_Upkeep
+              + Gov_Table (G.Players (P).Gov).Settler_Food;
+         end if;
+      end loop;
+      Set_Weights (CR.Focus);
+      Pick;
+      S := Compute (C);
+      if S.Food_Surplus < 0 and then CR.Focus /= Food_Focus then
+         Set_Weights (Food_Focus);
+         Pick;
+         S := Compute (C);
+      end if;
+      --  avoid civil disorder by turning workers into entertainers
+      while S.Disorder and then Guard < 25 loop
+         Guard := Guard + 1;
+         declare
+            Worst : Natural := 0;
+         begin
+            for I in 2 .. Num_Radius loop
+               if CR.Worked (I)
+                 and then (Worst = 0 or else Scores (I) < Scores (Worst))
+               then
+                  Worst := I;
+               end if;
+            end loop;
+            exit when Worst = 0;
+            CR.Worked (Worst) := False;
+            G.Map (City_Tile_X (C, Worst), City_Tile_Y (C, Worst)).Worked_By
+              := No_City;
+            CR.Entertainers := CR.Entertainers + 1;
+         end;
+         S := Compute (C);
+      end loop;
+   end Assign_Workers;
+
+   ------------------------------------------------------------------
+   --  Production
+   ------------------------------------------------------------------
+   function Obsolete (P : Player_Id; K : Unit_Kind) return Boolean is
+   begin
+      case K is
+         when Warriors | Phalanx => return Has_Tech (P, Feudalism);
+         when Pikemen | Archers  => return Has_Tech (P, Gunpowder);
+         when Musketeers | Legion | Knights =>
+            return Has_Tech (P, Conscription);
+         when Horsemen | Chariot => return Has_Tech (P, Chivalry);
+         when Catapult           => return Has_Tech (P, Metallurgy);
+         when Cannon             => return Has_Tech (P, Machine_Tools);
+         when Trireme            => return Has_Tech (P, Navigation);
+         when Caravel            => return Has_Tech (P, Magnetism);
+         when others             => return False;
+      end case;
+   end Obsolete;
+
+   function Can_Build_Unit (C : City_Id; K : Unit_Kind) return Boolean is
+      CR : City_Rec renames G.Cities (C);
+   begin
+      if not Has_Tech (CR.Owner, Unit_Table (K).Tech)
+        or else Obsolete (CR.Owner, K)
+      then
+         return False;
+      end if;
+      if Unit_Table (K).Ship and then not Is_Coastal (CR.X, CR.Y) then
+         return False;
+      end if;
+      return True;
+   end Can_Build_Unit;
+
+   function Can_Build (C : City_Id; B : Building_Kind) return Boolean is
+      CR   : City_Rec renames G.Cities (C);
+      Info : Building_Info renames Building_Table (B);
+   begin
+      if CR.Buildings (B) or else not Has_Tech (CR.Owner, Info.Tech) then
+         return False;
+      end if;
+      if Info.Needs /= B and then not CR.Buildings (Info.Needs) then
+         return False;
+      end if;
+      if B in Wonder_Kind and then not Wonder_Available (B) then
+         return False;
+      end if;
+      if (B = Harbour or else B = Colossus or else B = Magellan)
+        and then not Is_Coastal (CR.X, CR.Y)
+      then
+         return False;
+      end if;
+      if B = City_Walls and then Has_Building (C, City_Walls) then
+         return False;
+      end if;
+      if B = Cathedral and then Has_Building (C, Cathedral) then
+         return False;
+      end if;
+      return True;
+   end Can_Build;
+
+   function Valid_Production (C : City_Id; Pr : Production) return Boolean is
+   begin
+      if Pr.Is_Unit then
+         return Can_Build_Unit (C, Pr.Unit);
+      else
+         return Can_Build (C, Pr.Building);
+      end if;
+   end Valid_Production;
+
+   function Prod_Cost (C : City_Id; Pr : Production) return Positive is
+      Base : Positive;
+      P    : constant Player_Index := G.Cities (C).Owner;
+   begin
+      if Pr.Is_Unit then
+         Base := Unit_Table (Pr.Unit).Cost;
+      else
+         Base := Building_Table (Pr.Building).Cost;
+      end if;
+      if not G.Players (P).Is_Human then
+         case G.Difficulty is
+            when 0      => Base := Base * 6 / 5;
+            when 2      => Base := Base * 17 / 20;
+            when others => null;
+         end case;
+      end if;
+      return Positive'Max (1, Base);
+   end Prod_Cost;
+
+   function Prod_Name (Pr : Production) return String is
+   begin
+      if Pr.Is_Unit then
+         return Img (Unit_Table (Pr.Unit).Name);
+      else
+         return Img (Building_Table (Pr.Building).Name);
+      end if;
+   end Prod_Name;
+
+   function Buy_Cost (C : City_Id) return Natural is
+      CR   : City_Rec renames G.Cities (C);
+      Remain  : constant Integer := Prod_Cost (C, CR.Prod) - CR.Shields;
+      Cost : Integer;
+   begin
+      if Remain <= 0 then
+         return 0;
+      end if;
+      Cost := 2 * Remain + Remain * Remain / 20;
+      if CR.Shields = 0 then
+         Cost := Cost * 2;
+      end if;
+      if not CR.Prod.Is_Unit and then CR.Prod.Building in Wonder_Kind then
+         Cost := Cost * 2;
+      end if;
+      return Cost;
+   end Buy_Cost;
+
+   function Buy (C : City_Id) return Boolean is
+      CR   : City_Rec renames G.Cities (C);
+      Cost : constant Natural := Buy_Cost (C);
+      PR   : Player_Rec renames G.Players (CR.Owner);
+   begin
+      if Cost = 0 or else Cost > PR.Gold or else CR.Bought then
+         return False;
+      end if;
+      PR.Gold := PR.Gold - Cost;
+      CR.Shields := Prod_Cost (C, CR.Prod);
+      CR.Bought := True;
+      return True;
+   end Buy;
+
+   function Turns_To_Complete (C : City_Id) return Integer is
+      CR  : City_Rec renames G.Cities (C);
+      S   : constant City_Stats := Compute (C);
+      Remain : constant Integer := Prod_Cost (C, CR.Prod) - CR.Shields;
+   begin
+      if Remain <= 0 then
+         return 1;
+      elsif S.Shield_Surplus <= 0 then
+         return -1;
+      else
+         return (Remain + S.Shield_Surplus - 1) / S.Shield_Surplus;
+      end if;
+   end Turns_To_Complete;
+
+   function Turns_To_Grow (C : City_Id) return Integer is
+      CR  : City_Rec renames G.Cities (C);
+      S   : constant City_Stats := Compute (C);
+      Remain : constant Integer := Food_Box (CR.Size) - CR.Food;
+   begin
+      if S.Food_Surplus <= 0 then
+         return -1;
+      elsif Remain <= 0 then
+         return 1;
+      else
+         return (Remain + S.Food_Surplus - 1) / S.Food_Surplus;
+      end if;
+   end Turns_To_Grow;
+
+   procedure Set_Production (C : City_Id; Pr : Production) is
+   begin
+      G.Cities (C).Prod := Pr;
+      G.Cities (C).Needs_Choice := False;
+   end Set_Production;
+
+   function Best_Defender_Kind (C : City_Id) return Unit_Kind is
+      Best : Unit_Kind := Warriors;
+   begin
+      for K in Unit_Kind loop
+         if Unit_Table (K).Military and then not Unit_Table (K).Ship
+           and then Can_Build_Unit (C, K)
+           and then (Unit_Table (K).Defense > Unit_Table (Best).Defense
+                     or else (Unit_Table (K).Defense
+                              = Unit_Table (Best).Defense
+                              and then Unit_Table (K).HP
+                                > Unit_Table (Best).HP))
+         then
+            Best := K;
+         end if;
+      end loop;
+      return Best;
+   end Best_Defender_Kind;
+
+   procedure Complete_Production (C : City_Id) is
+      CR   : City_Rec renames G.Cities (C);
+      P    : constant Player_Index := CR.Owner;
+      Cost : constant Positive := Prod_Cost (C, CR.Prod);
+   begin
+      if CR.Shields < Cost then
+         return;
+      end if;
+      if not Valid_Production (C, CR.Prod) then
+         Message (P, City_Name (C) & " can no longer build "
+                  & Prod_Name (CR.Prod) & ".");
+         CR.Prod := (Is_Unit => True, Unit => Best_Defender_Kind (C),
+                     Building => Barracks);
+         CR.Needs_Choice := True;
+         return;
+      end if;
+      if CR.Prod.Is_Unit then
+         if CR.Prod.Unit = Settlers and then CR.Size <= 1 then
+            Message (P, City_Name (C)
+                     & " must grow to size 2 to build Settlers.");
+            CR.Shields := Cost;
+            return;
+         end if;
+         declare
+            U : constant Unit_Id :=
+              Create_Unit (P, CR.Prod.Unit, CR.X, CR.Y, C);
+         begin
+            if U /= No_Unit then
+               CR.Shields := CR.Shields - Cost;
+               if Has_Building (C, Barracks) then
+                  G.Units (U).Veteran := True;
+               end if;
+               if CR.Prod.Unit = Settlers then
+                  CR.Size := CR.Size - 1;
+                  CR.Food := Integer'Min (CR.Food, Food_Box (CR.Size));
+                  Assign_Workers (C);
+               end if;
+               Message (P, City_Name (C) & " builds " & Unit_Name (U) & ".");
+            end if;
+         end;
+      else
+         declare
+            B : constant Building_Kind := CR.Prod.Building;
+         begin
+            if B = Palace then
+               for O in City_Index loop
+                  if G.Cities (O).Alive and then G.Cities (O).Owner = P then
+                     G.Cities (O).Buildings (Palace) := False;
+                  end if;
+               end loop;
+            end if;
+            CR.Buildings (B) := True;
+            CR.Shields := CR.Shields - Cost;
+            if B in Wonder_Kind then
+               G.Wonders (B) := C;
+               if P = Human then
+                  Notify ("You have completed " & Img (Building_Table (B).Name)
+                          & " in " & City_Name (C) & "!");
+               else
+                  Message (Human, "The " & Civ_Name (P) & " have completed "
+                           & Img (Building_Table (B).Name) & ".");
+               end if;
+               --  other cities building this wonder must switch
+               for O in City_Index loop
+                  if O /= C and then G.Cities (O).Alive
+                    and then not G.Cities (O).Prod.Is_Unit
+                    and then G.Cities (O).Prod.Building = B
+                  then
+                     G.Cities (O).Needs_Choice := True;
+                     G.Cities (O).Prod :=
+                       (Is_Unit => True, Unit => Best_Defender_Kind (O),
+                        Building => Barracks);
+                     Message (G.Cities (O).Owner, City_Name (O)
+                              & " can no longer build "
+                              & Img (Building_Table (B).Name) & ".");
+                  end if;
+               end loop;
+            else
+               Message (P, City_Name (C) & " completes "
+                        & Img (Building_Table (B).Name) & ".");
+            end if;
+            CR.Needs_Choice := True;
+            CR.Prod := (Is_Unit => True, Unit => Best_Defender_Kind (C),
+                        Building => Barracks);
+         end;
+      end if;
+   end Complete_Production;
+
+   procedure Process_City (C : City_Id) is
+      CR : City_Rec renames G.Cities (C);
+      P  : constant Player_Index := CR.Owner;
+      PR : Player_Rec renames G.Players (P);
+      S  : City_Stats;
+   begin
+      Assign_Workers (C);
+      S := Compute (C);
+      if S.Disorder and then not CR.Disorder then
+         Message (P, "Civil disorder in " & City_Name (C) & "!");
+      elsif CR.Disorder and then not S.Disorder then
+         Message (P, "Order restored in " & City_Name (C) & ".");
+      end if;
+      CR.Disorder := S.Disorder;
+
+      --  food
+      CR.Food := CR.Food + S.Food_Surplus;
+      if CR.Food >= Food_Box (CR.Size) then
+         if CR.Size < Max_Size (C) then
+            CR.Size := CR.Size + 1;
+            if Has_Building (C, Granary) then
+               CR.Food := Food_Box (CR.Size) / 2;
+            else
+               CR.Food := 0;
+            end if;
+            Assign_Workers (C);
+         else
+            CR.Food := Food_Box (CR.Size);
+            if CR.Size = 8 and then G.Turn mod 10 = 0 then
+               Message (P, City_Name (C) & " needs an Aqueduct to grow.");
+            end if;
+         end if;
+      elsif CR.Food < 0 then
+         declare
+            Starved : Boolean := False;
+         begin
+            for U in Unit_Index loop
+               if G.Units (U).Alive and then G.Units (U).Home = C
+                 and then G.Units (U).Kind = Settlers
+               then
+                  Kill_Unit (U);
+                  Message (P, "Famine in " & City_Name (C)
+                           & ": Settlers lost.");
+                  Starved := True;
+                  exit;
+               end if;
+            end loop;
+            if not Starved and then CR.Size > 1 then
+               CR.Size := CR.Size - 1;
+               Message (P, "Famine in " & City_Name (C) & "!");
+               Assign_Workers (C);
+            end if;
+            CR.Food := 0;
+         end;
+      end if;
+
+      --  shields
+      if S.Shield_Surplus < 0 then
+         --  disband the most distant supported unit
+         declare
+            Far : Unit_Id := No_Unit;
+            FD  : Integer := -1;
+         begin
+            for U in Unit_Index loop
+               if G.Units (U).Alive and then G.Units (U).Home = C then
+                  declare
+                     D : constant Natural :=
+                       Dist (CR.X, CR.Y, G.Units (U).X, G.Units (U).Y);
+                  begin
+                     if D > FD then
+                        FD := D;
+                        Far := U;
+                     end if;
+                  end;
+               end if;
+            end loop;
+            if Far /= No_Unit then
+               Message (P, City_Name (C) & " cannot support "
+                        & Unit_Name (Far) & "; unit disbanded.");
+               Kill_Unit (Far);
+            end if;
+         end;
+      else
+         CR.Shields := CR.Shields + S.Shield_Surplus;
+      end if;
+      Complete_Production (C);
+
+      --  trade
+      PR.Gold := PR.Gold + S.Tax - S.Building_Upkeep;
+      PR.Bulbs := PR.Bulbs + S.Sci;
+      if PR.Gold < 0 then
+         for B in reverse Building_Kind loop
+            if CR.Buildings (B) and then B not in Wonder_Kind
+              and then B /= Palace
+            then
+               CR.Buildings (B) := False;
+               PR.Gold := PR.Gold + Building_Table (B).Cost;
+               Message (P, "Treasury empty: " & Img (Building_Table (B).Name)
+                        & " in " & City_Name (C) & " sold.");
+               exit;
+            end if;
+         end loop;
+         if PR.Gold < 0 then
+            PR.Gold := 0;
+         end if;
+      end if;
+      CR.Bought := False;
+   end Process_City;
+
+   ------------------------------------------------------------------
+   --  Science and government
+   ------------------------------------------------------------------
+   function Tech_Cost (P : Player_Index) return Positive is
+      N    : constant Natural := Known_Count (P);
+      Base : Integer := 16 + 10 * N;
+   begin
+      if G.Players (P).Is_Human then
+         case G.Difficulty is
+            when 0      => Base := Base * 4 / 5;
+            when 2      => Base := Base * 6 / 5;
+            when others => null;
+         end case;
+      else
+         case G.Difficulty is
+            when 0      => Base := Base * 6 / 5;
+            when 2      => Base := Base * 9 / 10;
+            when others => null;
+         end case;
+      end if;
+      return Positive'Max (1, Base);
+   end Tech_Cost;
+
+   function Can_Research (P : Player_Index; T : Tech_Kind) return Boolean is
+   begin
+      return T /= No_Tech and then not Has_Tech (P, T)
+        and then Has_Tech (P, Tech_Table (T).Req1)
+        and then Has_Tech (P, Tech_Table (T).Req2);
+   end Can_Research;
+
+   function Any_Research (P : Player_Index) return Boolean is
+   begin
+      for T in Real_Tech loop
+         if Can_Research (P, T) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Any_Research;
+
+   procedure Gain_Tech (P : Player_Index; T : Tech_Kind) is
+      PR : Player_Rec renames G.Players (P);
+   begin
+      if T = No_Tech or else PR.Techs (T) then
+         return;
+      end if;
+      PR.Techs (T) := True;
+      if PR.Researching = T then
+         PR.Researching := No_Tech;
+      end if;
+      if P = Human then
+         Message (Human, "You have discovered "
+                  & Img (Tech_Table (T).Name) & "!");
+      end if;
+   end Gain_Tech;
+
+   function Research_Income (P : Player_Index) return Integer is
+      N : Integer := 0;
+   begin
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+            N := N + Compute (C).Sci;
+         end if;
+      end loop;
+      return N;
+   end Research_Income;
+
+   function Gold_Income (P : Player_Index) return Integer is
+      N : Integer := 0;
+      S : City_Stats;
+   begin
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+            S := Compute (C);
+            N := N + S.Tax - S.Building_Upkeep;
+         end if;
+      end loop;
+      return N;
+   end Gold_Income;
+
+   function Can_Use_Gov (P : Player_Index; Gov : Government_Kind)
+     return Boolean is
+   begin
+      return Gov /= Anarchy and then Has_Tech (P, Gov_Table (Gov).Tech);
+   end Can_Use_Gov;
+
+   procedure Clamp_Rates (P : Player_Index) is
+      PR  : Player_Rec renames G.Players (P);
+      Max : constant Natural := Gov_Table (PR.Gov).Max_Rate;
+   begin
+      if PR.Gov = Anarchy then
+         return;
+      end if;
+      if PR.Tax > Max then
+         PR.Tax := Max;
+      end if;
+      if PR.Lux > Max then
+         PR.Lux := Max;
+      end if;
+      if PR.Tax + PR.Lux > 10 then
+         PR.Lux := 10 - PR.Tax;
+      end if;
+      if 10 - PR.Tax - PR.Lux > Max then
+         PR.Tax := 10 - PR.Lux - Max;
+      end if;
+   end Clamp_Rates;
+
+   procedure Start_Revolution (P : Player_Index; Target : Government_Kind) is
+      PR : Player_Rec renames G.Players (P);
+   begin
+      PR.Target_Gov := Target;
+      if PR.Gov /= Anarchy then
+         PR.Gov := Anarchy;
+         PR.Anarchy_Turns := 2;
+         Message (P, "Revolution! Your civilization falls into Anarchy.");
+         if P /= Human then
+            Message (Human, "The " & Civ_Name (P)
+                     & " are in the middle of a revolution.");
+         end if;
+      end if;
+   end Start_Revolution;
+
+   ------------------------------------------------------------------
+   --  Combat
+   ------------------------------------------------------------------
+   function Attack_Value (A : Unit_Id) return Float is
+      V : Float := Float (Unit_Table (G.Units (A).Kind).Attack);
+   begin
+      if G.Units (A).Veteran then
+         V := V * 1.5;
+      end if;
+      return V;
+   end Attack_Value;
+
+   function Defense_Value (D, A : Unit_Id) return Float is
+      DR : Unit_Rec renames G.Units (D);
+      T  : Tile_Rec renames G.Map (DR.X, DR.Y);
+      V  : Float := Float (Unit_Table (DR.Kind).Defense);
+      A_Land : constant Boolean := A /= No_Unit and then not Is_Ship (A);
+   begin
+      if V <= 0.0 then
+         V := 0.5;
+      end if;
+      if T.Terrain = Ocean then
+         if not Is_Ship (D) then
+            return V * 0.5;
+         end if;
+         if DR.Veteran then
+            V := V * 1.5;
+         end if;
+         return V;
+      end if;
+      V := V * Float (Terrain_Table (T.Terrain).Defense) / 100.0;
+      if T.River then
+         V := V * 1.25;
+      end if;
+      if Is_Ship (D) then
+         --  ships in port are poor defenders against land attacks
+         return V * 0.5;
+      end if;
+      if DR.Order = Fortified or else T.City /= No_City then
+         V := V * 1.5;
+      end if;
+      if DR.Veteran then
+         V := V * 1.5;
+      end if;
+      if T.City /= No_City and then A_Land
+        and then Has_Building (T.City, City_Walls)
+      then
+         V := V * 3.0;
+      end if;
+      if DR.Kind = Pikemen and then A /= No_Unit
+        and then Unit_Table (G.Units (A).Kind).Horse
+      then
+         V := V * 2.0;
+      end if;
+      return V;
+   end Defense_Value;
+
+   function Best_Defender (X, Y : Integer; A : Unit_Id) return Unit_Id is
+      Cur  : Unit_Id := G.Map (Wrap_X (X), Y).Units;
+      Best : Unit_Id := No_Unit;
+      BV   : Float := -1.0;
+      V    : Float;
+      Sea  : constant Boolean := G.Map (Wrap_X (X), Y).Terrain = Ocean;
+   begin
+      while Cur /= No_Unit loop
+         V := Defense_Value (Cur, A) * Float (G.Units (Cur).HP)
+           / Float (Max_HP (G.Units (Cur).Kind));
+         if Sea and then Is_Ship (Cur) then
+            V := V + 1000.0;
+         end if;
+         if V > BV then
+            BV := V;
+            Best := Cur;
+         end if;
+         Cur := G.Units (Cur).Next;
+      end loop;
+      return Best;
+   end Best_Defender;
+
+   function Win_Chance (A, D : Unit_Id) return Float is
+      AV : constant Float := Attack_Value (A);
+      DV : constant Float := Defense_Value (D, A);
+      P  : Float;
+      FA : constant Integer := Unit_Table (G.Units (A).Kind).FP;
+      FD : constant Integer := Unit_Table (G.Units (D).Kind).FP;
+      NA : constant Integer := (G.Units (D).HP + FA - 1) / FA; --  wins needed
+      NB : constant Integer := (G.Units (A).HP + FD - 1) / FD; --  losses ok
+      Prob : array (0 .. 60, 0 .. 60) of Float := (others => (others => 0.0));
+      Total : Float := 0.0;
+   begin
+      if AV <= 0.0 then
+         return 0.0;
+      end if;
+      P := AV / (AV + DV);
+      --  Prob(i, j) = probability of reaching i wins and j losses
+      Prob (0, 0) := 1.0;
+      for I in 0 .. NA loop
+         for J in 0 .. NB loop
+            if I < NA and then J < NB then
+               Prob (I + 1, J) := Prob (I + 1, J) + Prob (I, J) * P;
+               Prob (I, J + 1) := Prob (I, J + 1) + Prob (I, J) * (1.0 - P);
+            end if;
+         end loop;
+      end loop;
+      for J in 0 .. NB - 1 loop
+         Total := Total + Prob (NA, J);
+      end loop;
+      return Total;
+   end Win_Chance;
+
+   function Can_Attack_Tile (U : Unit_Id; X, Y : Integer) return Boolean is
+      UR : Unit_Rec renames G.Units (U);
+   begin
+      if Unit_Table (UR.Kind).Attack = 0 or else UR.Moves <= 0 then
+         return False;
+      end if;
+      if Is_Ship (U) then
+         return True;
+      end if;
+      if G.Map (Wrap_X (X), Y).Terrain = Ocean then
+         return False;
+      end if;
+      if G.Map (UR.X, UR.Y).Terrain = Ocean then
+         return False;   --  no amphibious assaults
+      end if;
+      return True;
+   end Can_Attack_Tile;
+
+   function Enemy_Adjacent (P : Player_Index; X, Y : Integer) return Boolean
+   is
+   begin
+      for D in 1 .. 8 loop
+         declare
+            NX : constant Integer := Wrap_X (X + Dir_DX (D));
+            NY : constant Integer := Y + Dir_DY (D);
+         begin
+            if On_Map (NY) and then G.Map (NX, NY).Terrain /= Ocean
+              and then G.Map (NX, NY).Units /= No_Unit
+              and then At_War (P, G.Units (G.Map (NX, NY).Units).Owner)
+            then
+               return True;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Enemy_Adjacent;
+
+   procedure Kill_Player (P : Player_Index) is
+   begin
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Owner = P then
+            Kill_Unit (U);
+         end if;
+      end loop;
+      G.Players (P).Alive := False;
+      if P = Human then
+         Notify ("Your civilization has been destroyed!");
+      else
+         Notify ("The " & Civ_Name (P) & " civilization has been destroyed!");
+      end if;
+   end Kill_Player;
+
+   procedure Check_Player (P : Player_Index) is
+      Has_Settler : Boolean := False;
+   begin
+      if not G.Players (P).Alive then
+         return;
+      end if;
+      if City_Count (P) > 0 then
+         return;
+      end if;
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Owner = P
+           and then G.Units (U).Kind = Settlers
+         then
+            Has_Settler := True;
+         end if;
+      end loop;
+      if not Has_Settler then
+         Kill_Player (P);
+      end if;
+   end Check_Player;
+
+   procedure Capture_City (C : City_Id; U : Unit_Id) is
+      CR  : City_Rec renames G.Cities (C);
+      Old : constant Player_Index := CR.Owner;
+      P   : constant Player_Index := G.Units (U).Owner;
+      Loot : Integer;
+      X   : constant Integer := CR.X;
+      Y   : constant Integer := CR.Y;
+      Name : constant String := City_Name (C);
+   begin
+      Place (U, X, Y);
+      G.Units (U).Moves := 0;
+      G.Units (U).Order := No_Order;
+      if CR.Size <= 1 then
+         Remove_City (C);
+         if P = Human then
+            Notify ("You destroyed " & Name & ".");
+         elsif Old = Human then
+            Notify ("The " & Civ_Name (P) & " destroyed " & Name & "!");
+         end if;
+         Check_Player (Old);
+         return;
+      end if;
+      Loot := G.Players (Old).Gold * CR.Size
+        / Integer'Max (1, Total_Citizens (Old));
+      G.Players (Old).Gold := G.Players (Old).Gold - Loot;
+      G.Players (P).Gold := G.Players (P).Gold + Loot;
+
+      --  release worked tiles
+      for I in 2 .. Num_Radius loop
+         if CR.Worked (I) and then On_Map (City_Tile_Y (C, I))
+           and then G.Map (City_Tile_X (C, I), City_Tile_Y (C, I)).Worked_By
+                    = C
+         then
+            G.Map (City_Tile_X (C, I), City_Tile_Y (C, I)).Worked_By :=
+              No_City;
+         end if;
+      end loop;
+      CR.Size := CR.Size - 1;
+      CR.Owner := P;
+      CR.Buildings (Palace) := False;
+      for B in Building_Kind loop
+         if B not in Wonder_Kind and then CR.Buildings (B)
+           and then Rng.Chance (33)
+         then
+            CR.Buildings (B) := False;
+         end if;
+      end loop;
+      CR.Shields := 0;
+      CR.Food := 0;
+      CR.Disorder := False;
+      CR.Prod := (Is_Unit => True, Unit => Best_Defender_Kind (C),
+                  Building => Barracks);
+      CR.Needs_Choice := P = Human;
+      for V in Unit_Index loop
+         if G.Units (V).Alive and then G.Units (V).Home = C
+           and then G.Units (V).Owner = Old
+         then
+            G.Units (V).Home := No_City;
+         end if;
+      end loop;
+      Assign_Workers (C);
+
+      --  steal a technology
+      declare
+         Cands : array (1 .. 64) of Tech_Kind := (others => No_Tech);
+         N     : Natural := 0;
+      begin
+         for T in Real_Tech loop
+            if Has_Tech (Old, T) and then not Has_Tech (P, T) then
+               N := N + 1;
+               Cands (N) := T;
+            end if;
+         end loop;
+         if N > 0 then
+            declare
+               T : constant Tech_Kind := Cands (Rng.Range_Int (1, N));
+            begin
+               Gain_Tech (P, T);
+               if P = Human then
+                  Message (Human, "Scholars in " & Name & " teach you "
+                           & Img (Tech_Table (T).Name) & ".");
+               end if;
+            end;
+         end if;
+      end;
+
+      if P = Human then
+         Notify ("You captured " & Name & "! Plunder:" & Integer'Image (Loot)
+                 & " gold.");
+      elsif Old = Human then
+         Notify ("The " & Civ_Name (P) & " captured " & Name & "!");
+      else
+         Message (Human, "The " & Civ_Name (P) & " captured " & Name
+                  & " from the " & Civ_Name (Old) & ".");
+      end if;
+      Update_Visibility (P);
+      Check_Player (Old);
+   end Capture_City;
+
+   function Resolve_Attack (A : Unit_Id; X, Y : Integer) return Move_Result is
+      D      : constant Unit_Id := Best_Defender (X, Y, A);
+      AR     : Unit_Rec renames G.Units (A);
+      AV     : constant Float := Attack_Value (A);
+      DV     : constant Float := Defense_Value (D, A);
+      P      : constant Float := AV / (AV + DV);
+      FA     : constant Integer := Unit_Table (AR.Kind).FP;
+      FD     : constant Integer := Unit_Table (G.Units (D).Kind).FP;
+      AP     : constant Player_Index := AR.Owner;
+      DP     : constant Player_Index := G.Units (D).Owner;
+      A_Name : constant String := Unit_Name (A);
+      D_Name : constant String := Unit_Name (D);
+      In_City : constant Boolean := G.Map (X, Y).City /= No_City;
+   begin
+      AR.Moves := Integer'Max (0, AR.Moves - 3);
+      AR.Order := No_Order;
+      while AR.HP > 0 and then G.Units (D).HP > 0 loop
+         if Rng.Uniform < P then
+            G.Units (D).HP := G.Units (D).HP - FA;
+         else
+            AR.HP := AR.HP - FD;
+         end if;
+      end loop;
+
+      if AR.HP > 0 then
+         --  attacker won
+         if not AR.Veteran and then Rng.Chance (50) then
+            AR.Veteran := True;
+         end if;
+         if In_City then
+            Kill_Unit (D);
+         else
+            --  the whole stack dies
+            declare
+               Killed : Natural := 0;
+            begin
+               while G.Map (X, Y).Units /= No_Unit loop
+                  Kill_Unit (G.Map (X, Y).Units);
+                  Killed := Killed + 1;
+               end loop;
+               if Killed > 1 and then (AP = Human or else DP = Human) then
+                  Message (Human, Img (Killed) & " units destroyed.");
+               end if;
+            end;
+         end if;
+         if AP = Human then
+            Message (Human, "Your " & A_Name & " defeated the "
+                     & Civ_Adj (DP) & " " & D_Name & ".");
+         elsif DP = Human then
+            Message (Human, "Your " & D_Name & " was destroyed by "
+                     & Civ_Adj (AP) & " " & A_Name & ".");
+         end if;
+         Update_Visibility (DP);
+         Check_Player (DP);
+         return Attacked_Won;
+      else
+         if not G.Units (D).Veteran and then Rng.Chance (50) then
+            G.Units (D).Veteran := True;
+         end if;
+         Kill_Unit (A);
+         if AP = Human then
+            Message (Human, "Your " & A_Name & " was destroyed attacking "
+                     & Civ_Adj (DP) & " " & D_Name & ".");
+         elsif DP = Human then
+            Message (Human, "Your " & D_Name & " defeated an attacking "
+                     & Civ_Adj (AP) & " " & A_Name & ".");
+         end if;
+         Update_Visibility (AP);
+         return Attacked_Lost;
+      end if;
+   end Resolve_Attack;
+
+   ------------------------------------------------------------------
+   --  Huts
+   ------------------------------------------------------------------
+   procedure Enter_Hut (U : Unit_Id) is
+      UR : Unit_Rec renames G.Units (U);
+      P  : constant Player_Index := UR.Owner;
+      R  : constant Integer := Rng.Range_Int (1, 100);
+   begin
+      G.Map (UR.X, UR.Y).Hut := False;
+      if R <= 35 then
+         declare
+            Amount : constant Integer := 25 * Rng.Range_Int (1, 3);
+         begin
+            G.Players (P).Gold := G.Players (P).Gold + Amount;
+            Message (P, "You find" & Integer'Image (Amount)
+                     & " gold in the ruins.");
+         end;
+      elsif R <= 60 then
+         declare
+            Cands : array (1 .. 64) of Tech_Kind := (others => No_Tech);
+            N     : Natural := 0;
+         begin
+            for T in Real_Tech loop
+               if Can_Research (P, T) then
+                  N := N + 1;
+                  Cands (N) := T;
+               end if;
+            end loop;
+            if N > 0 then
+               declare
+                  T : constant Tech_Kind := Cands (Rng.Range_Int (1, N));
+               begin
+                  Message (P, "Wise men in the village teach you "
+                           & Img (Tech_Table (T).Name) & ".");
+                  Gain_Tech (P, T);
+               end;
+            else
+               G.Players (P).Gold := G.Players (P).Gold + 50;
+               Message (P, "You find 50 gold.");
+            end if;
+         end;
+      elsif R <= 85 then
+         declare
+            K : Unit_Kind;
+            V : Unit_Id;
+         begin
+            case Rng.Range_Int (1, 4) is
+               when 1      => K := Horsemen;
+               when 2      => K := Archers;
+               when 3      => K := Legion;
+               when others => K := Phalanx;
+            end case;
+            V := Create_Unit (P, K, UR.X, UR.Y);
+            if V /= No_Unit then
+               Message (P, "A band of mercenaries (" & Unit_Name (V)
+                        & ") joins you.");
+            end if;
+         end;
+      elsif R <= 92 then
+         declare
+            V : constant Unit_Id := Create_Unit (P, Settlers, UR.X, UR.Y);
+         begin
+            if V /= No_Unit then
+               Message (P, "A friendly tribe of Settlers joins you.");
+            end if;
+         end;
+      else
+         Message (P, "The village is long abandoned.");
+      end if;
+   end Enter_Hut;
+
+   ------------------------------------------------------------------
+   --  Movement
+   ------------------------------------------------------------------
+   function Move (U : Unit_Id; NX, NY : Integer) return Move_Result is
+      UR   : Unit_Rec renames G.Units (U);
+      P    : constant Player_Index := UR.Owner;
+      X    : constant Integer := Wrap_X (NX);
+      Y    : constant Integer := NY;
+      Full : constant Integer := Full_Moves (U);
+      Own  : Player_Id;
+      MC   : Integer;
+      Ship : Unit_Id := No_Unit;
+   begin
+      if not UR.Alive then
+         return Blocked;
+      end if;
+      if UR.Moves <= 0 then
+         return No_Moves;
+      end if;
+      if not On_Map (Y) or else Dist (UR.X, UR.Y, X, Y) /= 1 then
+         return Blocked;
+      end if;
+
+      Own := Tile_Owner (X, Y);
+      if Own /= No_Player and then Own /= P then
+         if not At_War (P, Own) then
+            return Need_War;
+         end if;
+         if G.Map (X, Y).Units /= No_Unit then
+            if not Can_Attack_Tile (U, X, Y) then
+               return Blocked;
+            end if;
+            return Resolve_Attack (U, X, Y);
+         elsif G.Map (X, Y).City /= No_City and then Is_Military (U)
+           and then not Is_Ship (U)
+           and then G.Map (UR.X, UR.Y).Terrain /= Ocean
+         then
+            Capture_City (G.Map (X, Y).City, U);
+            return Captured;
+         else
+            return Blocked;
+         end if;
+      end if;
+
+      if not Terrain_Ok (U, X, Y) then
+         if not Is_Ship (U) and then G.Map (X, Y).Terrain = Ocean then
+            Ship := Free_Ship_At (P, X, Y);
+            if Ship = No_Unit then
+               return Bad_Terrain;
+            end if;
+         else
+            return Bad_Terrain;
+         end if;
+      end if;
+
+      --  zone of control
+      if not Is_Ship (U) and then UR.Kind /= Explorer
+        and then G.Map (UR.X, UR.Y).Terrain /= Ocean
+        and then Own /= P
+        and then Enemy_Adjacent (P, UR.X, UR.Y)
+        and then Enemy_Adjacent (P, X, Y)
+      then
+         return Zoc_Blocked;
+      end if;
+
+      MC := Move_Cost (U, UR.X, UR.Y, X, Y);
+      if Ship /= No_Unit then
+         MC := 3;
+      end if;
+      if UR.Moves < MC and then UR.Moves < Full then
+         if Rng.Uniform * Float (MC) >= Float (UR.Moves) then
+            UR.Moves := 0;
+            return No_Moves;
+         end if;
+      end if;
+      UR.Moves := Integer'Max (0, UR.Moves - MC);
+
+      if Ship /= No_Unit then
+         UR.Carried_By := Ship;
+         UR.Order := Sentry;
+      elsif not Is_Ship (U) then
+         UR.Carried_By := No_Unit;
+      end if;
+      if UR.Order = Fortified or else (UR.Order = Sentry and then Ship = No_Unit)
+      then
+         UR.Order := No_Order;
+      end if;
+      Place (U, X, Y);
+      if G.Map (X, Y).Hut and then not Is_Ship (U) then
+         Enter_Hut (U);
+      end if;
+      Update_Visibility (P);
+      return Moved;
+   end Move;
+
+   ------------------------------------------------------------------
+   --  Settlers
+   ------------------------------------------------------------------
+   function Can_Found (U : Unit_Id) return Boolean is
+      UR : Unit_Rec renames G.Units (U);
+   begin
+      if UR.Kind /= Settlers or else UR.Moves <= 0 then
+         return False;
+      end if;
+      if G.Map (UR.X, UR.Y).Terrain = Ocean then
+         return False;
+      end if;
+      for C in City_Index loop
+         if G.Cities (C).Alive
+           and then Dist (UR.X, UR.Y, G.Cities (C).X, G.Cities (C).Y) < 2
+         then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end Can_Found;
+
+   procedure Found_City (U : Unit_Id) is
+      UR : Unit_Rec renames G.Units (U);
+      C  : City_Id;
+      P  : constant Player_Index := UR.Owner;
+   begin
+      if not Can_Found (U) then
+         return;
+      end if;
+      C := Create_City (P, UR.X, UR.Y);
+      if C = No_City then
+         return;
+      end if;
+      Kill_Unit (U);
+      Assign_Workers (C);
+      G.Cities (C).Prod := (Is_Unit => True, Unit => Warriors,
+                            Building => Barracks);
+      Message (P, "The city of " & City_Name (C) & " is founded.");
+      Update_Visibility (P);
+   end Found_City;
+
+   function Can_Work (U : Unit_Id; O : Work_Order) return Boolean is
+      UR   : Unit_Rec renames G.Units (U);
+      T    : Tile_Rec renames G.Map (UR.X, UR.Y);
+      Info : Terrain_Info renames Terrain_Table (T.Terrain);
+   begin
+      if UR.Kind /= Settlers or else T.Terrain = Ocean then
+         return False;
+      end if;
+      case O is
+         when Build_Road =>
+            return not T.Road and then T.City = No_City
+              and then (not T.River or else Has_Tech (UR.Owner,
+                                                      Bridge_Building));
+         when Build_Irrigation =>
+            if T.City /= No_City then
+               return False;
+            end if;
+            if Info.Irr_Result /= T.Terrain then
+               return True;
+            end if;
+            return Info.Irr_Bonus > 0 and then not T.Irrigation
+              and then Has_Water_Access (UR.X, UR.Y);
+         when Build_Mine =>
+            return Info.Mine_Bonus > 0 and then not T.Mine
+              and then T.City = No_City;
+      end case;
+   end Can_Work;
+
+   procedure Start_Work (U : Unit_Id; O : Work_Order) is
+      UR : Unit_Rec renames G.Units (U);
+   begin
+      if not Can_Work (U, O) then
+         return;
+      end if;
+      UR.Order := O;
+      UR.Work_Left := Integer'Max (1, Work_Turns (G.Map (UR.X, UR.Y).Terrain,
+                                                  O));
+      UR.Moves := 0;
+   end Start_Work;
+
+   procedure Finish_Work (U : Unit_Id) is
+      UR   : Unit_Rec renames G.Units (U);
+      T    : Tile_Rec renames G.Map (UR.X, UR.Y);
+      Info : Terrain_Info renames Terrain_Table (T.Terrain);
+      O    : constant Order_Kind := UR.Order;
+      Cur  : Unit_Id;
+   begin
+      case O is
+         when Build_Road =>
+            T.Road := True;
+         when Build_Irrigation =>
+            if Info.Irr_Result /= T.Terrain then
+               T.Terrain := Info.Irr_Result;
+               T.Mine := False;
+            else
+               T.Irrigation := True;
+               T.Mine := False;
+            end if;
+         when Build_Mine =>
+            T.Mine := True;
+            T.Irrigation := False;
+         when others =>
+            null;
+      end case;
+      --  others doing the same job on this tile are done too
+      Cur := T.Units;
+      while Cur /= No_Unit loop
+         if G.Units (Cur).Order = O then
+            G.Units (Cur).Order := No_Order;
+            G.Units (Cur).Work_Left := 0;
+         end if;
+         Cur := G.Units (Cur).Next;
+      end loop;
+   end Finish_Work;
+
+   procedure Fortify (U : Unit_Id) is
+      UR : Unit_Rec renames G.Units (U);
+   begin
+      if Is_Military (U) and then not Is_Ship (U) then
+         UR.Order := Fortified;
+      else
+         UR.Order := Sentry;
+      end if;
+      UR.Moves := 0;
+   end Fortify;
+
+   procedure Disband (U : Unit_Id) is
+      UR : Unit_Rec renames G.Units (U);
+      C  : constant City_Id := City_At (UR.X, UR.Y);
+   begin
+      if C /= No_City and then G.Cities (C).Owner = UR.Owner then
+         G.Cities (C).Shields := G.Cities (C).Shields
+           + Unit_Table (UR.Kind).Cost / 2;
+      end if;
+      Kill_Unit (U);
+   end Disband;
+
+   ------------------------------------------------------------------
+   --  Automated movement
+   ------------------------------------------------------------------
+   function Move_Towards (U : Unit_Id; Tx, Ty : Integer;
+                          Known_Only : Boolean := False) return Path_Status
+   is
+      NX, NY : Integer;
+      R      : Move_Result;
+      Guard  : Natural := 0;
+      Dest_X : constant Integer := Wrap_X (Tx);
+   begin
+      loop
+         if not G.Units (U).Alive then
+            return Stuck;
+         end if;
+         if G.Units (U).X = Dest_X and then G.Units (U).Y = Ty then
+            return Arrived;
+         end if;
+         if G.Units (U).Moves <= 0 then
+            return Underway;
+         end if;
+         Guard := Guard + 1;
+         if Guard > 12 then
+            return Underway;
+         end if;
+         Paths.Flood (U, 2000, Dest_X, Ty, Known_Only);
+         if not Paths.First_Step (Dest_X, Ty, NX, NY) then
+            return Stuck;
+         end if;
+         declare
+            Own : constant Player_Id := Tile_Owner (NX, NY);
+         begin
+            if Own /= No_Player and then Own /= G.Units (U).Owner then
+               return Stuck;
+            end if;
+         end;
+         R := Move (U, NX, NY);
+         case R is
+            when Moved =>
+               null;
+            when No_Moves =>
+               return Underway;
+            when others =>
+               return Stuck;
+         end case;
+      end loop;
+   end Move_Towards;
+
+   procedure Do_Goto (U : Unit_Id) is
+      UR : Unit_Rec renames G.Units (U);
+      S  : Path_Status;
+   begin
+      S := Move_Towards (U, UR.Goto_X, UR.Goto_Y,
+                         Known_Only => G.Players (UR.Owner).Is_Human);
+      if not G.Units (U).Alive then
+         return;
+      end if;
+      case S is
+         when Arrived =>
+            UR.Order := No_Order;
+         when Stuck =>
+            UR.Order := No_Order;
+            Message (UR.Owner, Unit_Name (U)
+                     & " cannot reach its destination.");
+         when Underway =>
+            null;
+      end case;
+   end Do_Goto;
+
+   function Explore_Step (U : Unit_Id) return Boolean is
+      UR     : Unit_Rec renames G.Units (U);
+      P      : constant Player_Index := UR.Owner;
+      Best_X : Integer := -1;
+      Best_Y : Integer := -1;
+      Best_V : Integer := Integer'Last;
+      Cnt    : Natural;
+      S      : Path_Status;
+   begin
+      Paths.Flood (U, 400);
+      for X in 0 .. Map_W - 1 loop
+         for Y in 0 .. Map_H - 1 loop
+            if Paths.Cost (X, Y) > 0 and then Paths.Cost (X, Y) < Paths.Unreachable
+              and then Tile_Owner (X, Y) = No_Player
+            then
+               Cnt := 0;
+               for D in 1 .. 8 loop
+                  if On_Map (Y + Dir_DY (D))
+                    and then not Explored (P, X + Dir_DX (D), Y + Dir_DY (D))
+                  then
+                     Cnt := Cnt + 1;
+                  end if;
+               end loop;
+               if Cnt > 0 then
+                  declare
+                     V : constant Integer := Paths.Cost (X, Y) * 4 - Cnt;
+                  begin
+                     if V < Best_V then
+                        Best_V := V;
+                        Best_X := X;
+                        Best_Y := Y;
+                     end if;
+                  end;
+               end if;
+            end if;
+         end loop;
+      end loop;
+      if Best_X < 0 then
+         return False;
+      end if;
+      S := Move_Towards (U, Best_X, Best_Y);
+      return S /= Stuck;
+   end Explore_Step;
+
+   function Improvement_Value
+     (X, Y : Integer; P : Player_Index; O : out Work_Order) return Integer
+   is
+      T     : Tile_Rec renames G.Map (X, Y);
+      Info  : Terrain_Info renames Terrain_Table (T.Terrain);
+      Saved : constant Tile_Rec := T;
+      Base  : Yield;
+      Best  : Integer := 0;
+
+      procedure Try (Ord : Work_Order) is
+         N : Yield;
+         V : Integer;
+      begin
+         case Ord is
+            when Build_Road =>
+               if T.Road or else not Info.Road_Trade
+                 or else (T.River and then not Has_Tech (P, Bridge_Building))
+               then
+                  return;
+               end if;
+               T.Road := True;
+            when Build_Irrigation =>
+               if Info.Irr_Bonus = 0 or else T.Irrigation or else T.Mine
+                 or else not Has_Water_Access (X, Y)
+               then
+                  return;
+               end if;
+               T.Irrigation := True;
+            when Build_Mine =>
+               if Info.Mine_Bonus = 0 or else T.Mine
+                 or else T.Terrain /= Hills
+               then
+                  return;
+               end if;
+               T.Mine := True;
+               T.Irrigation := False;
+         end case;
+         N := Tile_Yield (X, Y, P, No_City);
+         T := Saved;
+         V := 3 * (N.Food - Base.Food) + 2 * (N.Shields - Base.Shields)
+           + 2 * (N.Trade - Base.Trade);
+         V := V * 10 / Integer'Max (1, Work_Turns (T.Terrain, Ord));
+         if V > Best then
+            Best := V;
+            O := Ord;
+         end if;
+      end Try;
+   begin
+      O := Build_Road;
+      if T.Terrain = Ocean or else T.City /= No_City then
+         return 0;
+      end if;
+      Base := Tile_Yield (X, Y, P, No_City);
+      Try (Build_Irrigation);
+      Try (Build_Mine);
+      Try (Build_Road);
+      return Best;
+   end Improvement_Value;
+
+   procedure Auto_Work_Step (U : Unit_Id) is
+      UR     : Unit_Rec renames G.Units (U);
+      P      : constant Player_Index := UR.Owner;
+      Best_X : Integer := -1;
+      Best_Y : Integer := -1;
+      Best_O : Work_Order := Build_Road;
+      Best_S : Integer := 0;
+      O      : Work_Order;
+      V, S   : Integer;
+      Taken  : Boolean;
+      Res    : Path_Status;
+   begin
+      if UR.Order in Work_Order or else UR.Moves <= 0 then
+         return;
+      end if;
+      Paths.Flood (U, 120);
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+            for I in 2 .. Num_Radius loop
+               declare
+                  X : constant Integer := City_Tile_X (C, I);
+                  Y : constant Integer := City_Tile_Y (C, I);
+               begin
+                  if On_Map (Y)
+                    and then Paths.Cost (X, Y) < Paths.Unreachable
+                    and then (Tile_Owner (X, Y) = No_Player
+                              or else Tile_Owner (X, Y) = P)
+                  then
+                     V := Improvement_Value (X, Y, P, O);
+                     if V > 0 then
+                        if G.Map (X, Y).Worked_By /= No_City then
+                           V := V * 2;
+                        end if;
+                        --  someone else already on it?
+                        Taken := False;
+                        for W in Unit_Index loop
+                           if W /= U and then G.Units (W).Alive
+                             and then G.Units (W).Owner = P
+                             and then G.Units (W).Kind = Settlers
+                             and then ((G.Units (W).X = X
+                                        and then G.Units (W).Y = Y
+                                        and then G.Units (W).Order
+                                                 in Work_Order)
+                                       or else
+                                       (G.Units (W).Target_X = X
+                                        and then G.Units (W).Target_Y = Y
+                                        and then (G.Units (W).Order
+                                                    = Auto_Work
+                                                  or else G.Units (W).Job
+                                                    = Task_Work)))
+                           then
+                              Taken := True;
+                              exit;
+                           end if;
+                        end loop;
+                        if not Taken then
+                           S := V * 30 / (30 + Paths.Cost (X, Y));
+                           if S > Best_S then
+                              Best_S := S;
+                              Best_X := X;
+                              Best_Y := Y;
+                              Best_O := O;
+                           end if;
+                        end if;
+                     end if;
+                  end if;
+               end;
+            end loop;
+         end if;
+      end loop;
+      if Best_X < 0 then
+         return;
+      end if;
+      UR.Target_X := Best_X;
+      UR.Target_Y := Best_Y;
+      Res := Move_Towards (U, Best_X, Best_Y);
+      if Res = Arrived and then G.Units (U).Alive then
+         if UR.Moves = 0 then
+            UR.Moves := 1;   --  allow starting work on arrival
+         end if;
+         declare
+            Keep : constant Order_Kind := UR.Order;
+         begin
+            Start_Work (U, Best_O);
+            if UR.Order not in Work_Order then
+               UR.Order := Keep;
+            elsif Keep = Auto_Work then
+               --  remember to resume automation after the job
+               UR.Job := Task_Work;
+            end if;
+         end;
+      end if;
+   end Auto_Work_Step;
+
+   function Needs_Orders (U : Unit_Id) return Boolean is
+      UR : Unit_Rec renames G.Units (U);
+   begin
+      return UR.Alive and then UR.Moves > 0 and then not UR.Done
+        and then UR.Order = No_Order;
+   end Needs_Orders;
+
+   procedure Run_Orders (P : Player_Index) is
+   begin
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Owner = P
+           and then G.Units (U).Moves > 0
+         then
+            case G.Units (U).Order is
+               when Go_To =>
+                  Do_Goto (U);
+               when Explore =>
+                  for I in 1 .. 4 loop
+                     exit when not G.Units (U).Alive
+                       or else G.Units (U).Moves <= 0;
+                     if not Explore_Step (U) then
+                        if G.Units (U).Alive then
+                           G.Units (U).Order := No_Order;
+                           Message (P, Unit_Name (U)
+                                    & ": nothing left to explore.");
+                        end if;
+                        exit;
+                     end if;
+                  end loop;
+               when Auto_Work =>
+                  Auto_Work_Step (U);
+               when others =>
+                  null;
+            end case;
+         end if;
+      end loop;
+   end Run_Orders;
+
+   ------------------------------------------------------------------
+   --  Turn processing
+   ------------------------------------------------------------------
+   procedure Begin_Turn (P : Player_Index) is
+      PR : Player_Rec renames G.Players (P);
+   begin
+      if not PR.Alive then
+         return;
+      end if;
+
+      if PR.Anarchy_Turns > 0 then
+         PR.Anarchy_Turns := PR.Anarchy_Turns - 1;
+         if PR.Anarchy_Turns = 0 then
+            PR.Gov := PR.Target_Gov;
+            Clamp_Rates (P);
+            Message (P, "Your new government is "
+                     & Img (Gov_Table (PR.Gov).Name) & ".");
+            if P /= Human then
+               Message (Human, "The " & Civ_Name (P) & " adopt "
+                        & Img (Gov_Table (PR.Gov).Name) & ".");
+            end if;
+         end if;
+      end if;
+
+      --  units: healing, work, moves
+      for U in Unit_Index loop
+         declare
+            UR : Unit_Rec renames G.Units (U);
+         begin
+            if UR.Alive and then UR.Owner = P then
+               declare
+                  Max : constant Integer := Max_HP (UR.Kind);
+                  C   : constant City_Id := City_At (UR.X, UR.Y);
+                  Heal : Integer := 0;
+               begin
+                  if UR.HP < Max
+                    and then (UR.Moves >= Full_Moves (U)
+                              or else UR.Order = Fortified
+                              or else UR.Order = Sentry)
+                  then
+                     if C /= No_City then
+                        if Has_Building (C, Barracks) then
+                           Heal := Max;
+                        else
+                           Heal := Max / 3;
+                        end if;
+                     else
+                        Heal := Integer'Max (1, Max / 10);
+                     end if;
+                     UR.HP := Integer'Min (Max, UR.HP + Heal);
+                  end if;
+               end;
+               UR.Moves := Full_Moves (U);
+               UR.Done := False;
+               if UR.Order in Work_Order then
+                  UR.Moves := 0;
+                  UR.Work_Left := UR.Work_Left - 1;
+                  if UR.Work_Left <= 0 then
+                     Finish_Work (U);
+                     if UR.Job = Task_Work and then P = Human then
+                        UR.Order := Auto_Work;
+                        UR.Job := Task_None;
+                     end if;
+                  end if;
+               elsif UR.Order = Sentry and then Enemy_Adjacent (P, UR.X, UR.Y)
+                 and then UR.Carried_By = No_Unit
+               then
+                  UR.Order := No_Order;
+               end if;
+            end if;
+         end;
+      end loop;
+
+      --  cities
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+            Process_City (C);
+         end if;
+      end loop;
+
+      --  research
+      if PR.Researching /= No_Tech and then PR.Bulbs >= Tech_Cost (P) then
+         PR.Bulbs := PR.Bulbs - Tech_Cost (P);
+         Gain_Tech (P, PR.Researching);
+         PR.Researching := No_Tech;
+      elsif PR.Researching = No_Tech and then not Any_Research (P)
+        and then PR.Bulbs >= Tech_Cost (P)
+      then
+         PR.Bulbs := PR.Bulbs - Tech_Cost (P);
+         PR.Future_Techs := PR.Future_Techs + 1;
+         Message (P, "Future Technology" & Integer'Image (PR.Future_Techs)
+                  & " discovered!");
+      end if;
+
+      for Q in Player_Index loop
+         PR.Relation_Age (Q) := PR.Relation_Age (Q) + 1;
+      end loop;
+      Update_Visibility (P);
+   end Begin_Turn;
+
+   ------------------------------------------------------------------
+   --  Diplomacy and score
+   ------------------------------------------------------------------
+   procedure Declare_War (P, Q : Player_Index) is
+   begin
+      if P = Q then
+         return;
+      end if;
+      G.Players (P).Relations (Q) := War;
+      G.Players (Q).Relations (P) := War;
+      G.Players (P).Relation_Age (Q) := 0;
+      G.Players (Q).Relation_Age (P) := 0;
+      if P = Human then
+         Message (Human, "You declare war on the " & Civ_Name (Q) & ".");
+      elsif Q = Human then
+         Notify ("The " & Civ_Name (P) & " declare war on you!");
+      else
+         Message (Human, "The " & Civ_Name (P) & " declare war on the "
+                  & Civ_Name (Q) & ".");
+      end if;
+   end Declare_War;
+
+   procedure Make_Peace (P, Q : Player_Index) is
+   begin
+      if P = Q then
+         return;
+      end if;
+      G.Players (P).Relations (Q) := Peace;
+      G.Players (Q).Relations (P) := Peace;
+      G.Players (P).Relation_Age (Q) := 0;
+      G.Players (Q).Relation_Age (P) := 0;
+      if P = Human or else Q = Human then
+         Message (Human, "Peace treaty signed between the "
+                  & Civ_Name (P) & " and the " & Civ_Name (Q) & ".");
+      else
+         Message (Human, "The " & Civ_Name (P) & " and the " & Civ_Name (Q)
+                  & " make peace.");
+      end if;
+   end Make_Peace;
+
+   function Strength (P : Player_Index) return Natural is
+      N : Natural := 0;
+   begin
+      for U in Unit_Index loop
+         declare
+            UR : Unit_Rec renames G.Units (U);
+         begin
+            if UR.Alive and then UR.Owner = P and then Is_Military (U) then
+               N := N + (Unit_Table (UR.Kind).Attack
+                         + Unit_Table (UR.Kind).Defense)
+                 * Unit_Table (UR.Kind).HP / 10;
+            end if;
+         end;
+      end loop;
+      return N + 2 * City_Count (P);
+   end Strength;
+
+   function Score (P : Player_Index) return Natural is
+      N : Natural := Total_Citizens (P) + 2 * Known_Count (P)
+        + 5 * G.Players (P).Future_Techs;
+   begin
+      for W in Wonder_Kind loop
+         if Owns_Wonder (P, W) then
+            N := N + 20;
+         end if;
+      end loop;
+      return N;
+   end Score;
+
+end Logic;

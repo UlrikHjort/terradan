@@ -1,0 +1,14 @@
+project Sim is
+   for Source_Dirs use ("src", "tests");
+   for Object_Dir use "obj/sim";
+   for Exec_Dir use "obj/sim";
+   for Main use ("sim_main.adb");
+   for Excluded_Source_Files use ("ui.adb", "ui.ads", "ui_dialogs.adb", "ui_dialogs.ads",
+                                  "render.adb", "render.ads", "civ_main.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-O1", "-gnat2012", "-gnata", "-gnato", "-g");
+   end Compiler;
+   package Binder is
+      for Default_Switches ("Ada") use ("-E");
+   end Binder;
+end Sim;
