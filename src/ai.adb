@@ -12,7 +12,7 @@ package body AI is
    function At_War_Any (P : Player_Index) return Boolean is
    begin
       for Q in Player_Index loop
-         if Is_Alive (Q) and then At_War (P, Q) then
+         if Q /= Barbarian and then Is_Alive (Q) and then At_War (P, Q) then
             return True;
          end if;
       end loop;
@@ -77,6 +77,32 @@ package body AI is
       return W;
    end Wanted_Defenders;
 
+   --  A barbarian city on the same continent within R of one of ours?
+   function Transport_Ships (P : Player_Index) return Natural;
+
+   function Barbarians_Near (P : Player_Index; R : Natural) return Boolean is
+      Ships : constant Boolean := Transport_Ships (P) > 0;
+   begin
+      for B in City_Index loop
+         if G.Cities (B).Alive and then G.Cities (B).Owner = Barbarian then
+            for C in City_Index loop
+               if G.Cities (C).Alive and then G.Cities (C).Owner = P
+                 and then (Ships
+                           or else G.Map (G.Cities (C).X, G.Cities (C).Y)
+                                     .Continent
+                             = G.Map (G.Cities (B).X, G.Cities (B).Y)
+                                 .Continent)
+                 and then Dist (G.Cities (C).X, G.Cities (C).Y,
+                                G.Cities (B).X, G.Cities (B).Y) <= R
+               then
+                  return True;
+               end if;
+            end loop;
+         end if;
+      end loop;
+      return False;
+   end Barbarians_Near;
+
    function Count_Job (P : Player_Index; J : AI_Task_Kind) return Natural is
       N : Natural := 0;
    begin
@@ -102,6 +128,33 @@ package body AI is
       end loop;
       return N;
    end Count_Kind;
+
+   function Ocean_Ships (P : Player_Index) return Natural is
+      N : Natural := 0;
+   begin
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Owner = P
+           and then Is_Ship (U) and then G.Units (U).Kind /= Trireme
+         then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Ocean_Ships;
+
+   function Building_Ships (P : Player_Index) return Natural is
+      N : Natural := 0;
+   begin
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner = P
+           and then G.Cities (C).Prod.Is_Unit
+           and then G.Cities (C).Prod.Unit in Ship_Kind
+         then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Building_Ships;
 
    function Building_Settlers (P : Player_Index) return Natural is
       N : Natural := 0;
@@ -265,6 +318,9 @@ package body AI is
          when Banking | University | Astronomy | Invention => return 13;
          when Chivalry | Metallurgy | Machine_Tools => return 10 + 4 * A;
          when Seafaring | Map_Making | Navigation => return 6;
+         when Trade => return 16;
+         when Industrialization | Electronics => return 18;
+         when Space_Flight => return 40;
          when others => return 10;
       end case;
    end Tech_Weight;
@@ -273,10 +329,16 @@ package body AI is
       Best   : Tech_Kind := No_Tech;
       Best_V : Integer := Integer'First;
       V      : Integer;
+      Crowded : constant Boolean :=
+        City_Count (P) > 0 and then not Sites_Available (P);
    begin
       for T in Real_Tech loop
          if Can_Research (P, T) then
             V := Tech_Weight (P, T) + Rng.Range_Int (0, 12);
+            if Crowded and then T in Map_Making | Seafaring | Navigation
+            then
+               V := V + 25;
+            end if;
             if V > Best_V then
                Best_V := V;
                Best := T;
@@ -375,7 +437,7 @@ package body AI is
       PR : Player_Rec renames G.Players (P);
    begin
       for Q in Player_Index loop
-         if Q /= P and then Is_Alive (Q) then
+         if Q /= P and then Q /= Barbarian and then Is_Alive (Q) then
             case PR.Relations (Q) is
                when Peace =>
                   if PR.Relation_Age (Q) > 20
@@ -474,6 +536,23 @@ package body AI is
       return (Is_Unit => False, Unit => Warriors, Building => B);
    end Bld_Prod;
 
+   function Overseas_Sites_Known (P : Player_Index) return Boolean;
+   function Waiting_Sea (P : Player_Index) return Natural;
+   function Best_Transport_Kind (C : City_Id; K : out Unit_Kind)
+     return Boolean;
+
+   Overseas_Cache_Turn : array (Player_Index) of Integer := (others => -1);
+   Overseas_Cache      : array (Player_Index) of Boolean := (others => False);
+
+   function Overseas_Known_Cached (P : Player_Index) return Boolean is
+   begin
+      if Overseas_Cache_Turn (P) /= G.Turn then
+         Overseas_Cache_Turn (P) := G.Turn;
+         Overseas_Cache (P) := Overseas_Sites_Known (P);
+      end if;
+      return Overseas_Cache (P);
+   end Overseas_Known_Cached;
+
    function Choose_Production (C : City_Id) return Production is
       CR     : City_Rec renames G.Cities (C);
       P      : constant Player_Index := CR.Owner;
@@ -501,12 +580,41 @@ package body AI is
          return Unit_Prod (Best_Defender_Kind (C));
       end if;
 
+      --  sea transport and exploration
+      declare
+         K : Unit_Kind;
+         Own_Ship : constant Natural :=
+           (if CR.Prod.Is_Unit and then CR.Prod.Unit in Ship_Kind
+            then 1 else 0);
+      begin
+         if Is_Coastal (CR.X, CR.Y) and then Best_Transport_Kind (C, K) then
+            if Waiting_Sea (P) > 0
+              and then Transport_Ships (P) < 1 + Waiting_Sea (P) / 4
+              and then Building_Ships (P) - Own_Ship = 0
+            then
+               return Unit_Prod (K);
+            end if;
+            if Building_Ships (P) - Own_Ship = 0 and then G.Turn > 25
+              and then
+                ((Transport_Ships (P) = 0
+                  and then (not Sites_Available (P) or else Rng.Chance (15)))
+                 or else (K /= Trireme and then Ocean_Ships (P) = 0
+                          and then Rng.Chance (25)))
+            then
+               return Unit_Prod (K);
+            end if;
+         end if;
+      end;
+
       --  expansion
       if CR.Size >= 2 and then Threat = 0
         and then Settlers_N < 1 + Cities / 3
         and then Cities < 16
         and then (Cities < 3 or else Rng.Chance (60))
-        and then Sites_Available (P)
+        and then (Sites_Available (P)
+                  or else (Transport_Ships (P) > 0
+                           and then Settlers_N < 2
+                           and then Overseas_Known_Cached (P)))
       then
          return Unit_Prod (Settlers);
       end if;
@@ -523,6 +631,11 @@ package body AI is
         and then CR.Size >= 3
       then
          return Bld_Prod (City_Walls);
+      end if;
+      if not War and then Attackers < 3 and then Room > 0
+        and then Barbarians_Near (P, 12)
+      then
+         return Unit_Prod (Best_Attacker_Kind (C));
       end if;
       if War and then Attackers < 2 * Cities + PR.Aggression * 2
         and then Room > 0
@@ -575,6 +688,55 @@ package body AI is
       end if;
       if S.Unhappy >= 2 and then Can_Build (C, Cathedral) then
          return Bld_Prod (Cathedral);
+      end if;
+
+      --  the race for space
+      if Can_Build (C, Space_Colony) and then S.Shields >= 8 then
+         declare
+            Someone : Boolean := False;
+         begin
+            for O in City_Index loop
+               if O /= C and then G.Cities (O).Alive
+                 and then G.Cities (O).Owner = P
+                 and then not G.Cities (O).Prod.Is_Unit
+                 and then G.Cities (O).Prod.Building = Space_Colony
+               then
+                  Someone := True;
+               end if;
+            end loop;
+            if not Someone then
+               return Bld_Prod (Space_Colony);
+            end if;
+         end;
+      end if;
+      if Can_Build (C, Factory) and then S.Shields >= 8 then
+         return Bld_Prod (Factory);
+      end if;
+
+      --  caravans: help a wonder elsewhere, or open trade routes
+      if Can_Build_Unit (C, Caravan) and then not War
+        and then Count_Kind (P, Caravan) < 1 + Cities / 3
+        and then (CR.Prod.Is_Unit or else CR.Prod.Building not in Wonder_Kind)
+      then
+         declare
+            Wonder_Elsewhere : Boolean := False;
+         begin
+            for O in City_Index loop
+               if O /= C and then G.Cities (O).Alive
+                 and then G.Cities (O).Owner = P
+                 and then not G.Cities (O).Prod.Is_Unit
+                 and then G.Cities (O).Prod.Building in Wonder_Kind
+               then
+                  Wonder_Elsewhere := True;
+               end if;
+            end loop;
+            if (Wonder_Elsewhere and then Rng.Chance (35))
+              or else (Logic.Route_Count (C) < Max_Routes
+                       and then Rng.Chance (12))
+            then
+               return Unit_Prod (Caravan);
+            end if;
+         end;
       end if;
 
       --  wonders in productive cities
@@ -730,13 +892,21 @@ package body AI is
    ------------------------------------------------------------------
    --  Units
    ------------------------------------------------------------------
+   function Sea_Travel (U : Unit_Id) return Boolean;
+   function Find_Overseas_Site (U : Unit_Id; BX, BY : out Integer)
+     return Boolean;
+   function Can_Ferry (P : Player_Index) return Boolean;
+
    procedure Settler_AI (U : Unit_Id) is
       UR : Unit_Rec renames G.Units (U);
       P  : constant Player_Index := UR.Owner;
       BX, BY : Integer;
       S  : Path_Status;
    begin
-      if UR.Order in Work_Order then
+      if UR.Order in Work_Order or else UR.Carried_By /= No_Unit then
+         return;
+      end if;
+      if UR.Sea_Target and then Sea_Travel (U) then
          return;
       end if;
       if City_Count (P) = 0 and then Can_Found (U) then
@@ -746,6 +916,7 @@ package body AI is
       if UR.Job = Task_Settle then
          if not Site_Ok (P, UR.Target_X, UR.Target_Y) then
             UR.Job := Task_None;
+            UR.Sea_Target := False;
          end if;
       end if;
       if UR.Job = Task_None then
@@ -759,6 +930,15 @@ package body AI is
                UR.Job := Task_Settle;
                UR.Target_X := BX;
                UR.Target_Y := BY;
+            elsif Cities < 18 and then Can_Ferry (P)
+              and then Find_Overseas_Site (U, BX, BY)
+            then
+               UR.Job := Task_Settle;
+               UR.Target_X := BX;
+               UR.Target_Y := BY;
+               UR.Sea_Target := True;
+               UR.Wait_Turns := 0;
+               return;
             else
                UR.Job := Task_Work;
             end if;
@@ -837,6 +1017,432 @@ package body AI is
       return False;
    end Try_Attack_Adjacent;
 
+   ------------------------------------------------------------------
+   --  Sea transport
+   ------------------------------------------------------------------
+   function Continent_Of (X, Y : Integer) return Natural is
+   begin
+      if not On_Map (Y) then
+         return 0;
+      end if;
+      return G.Map (Wrap_X (X), Y).Continent;
+   end Continent_Of;
+
+   function Port_For (U : Unit_Id) return City_Id is
+      UR     : Unit_Rec renames G.Units (U);
+      Cont   : constant Natural := Continent_Of (UR.X, UR.Y);
+      Best   : City_Id := No_City;
+      Best_D : Natural := Natural'Last;
+   begin
+      for C in City_Index loop
+         declare
+            CR : City_Rec renames G.Cities (C);
+         begin
+            if CR.Alive and then CR.Owner = UR.Owner
+              and then Continent_Of (CR.X, CR.Y) = Cont
+              and then Is_Coastal (CR.X, CR.Y)
+              and then Dist (UR.X, UR.Y, CR.X, CR.Y) < Best_D
+            then
+               Best_D := Dist (UR.X, UR.Y, CR.X, CR.Y);
+               Best := C;
+            end if;
+         end;
+      end loop;
+      return Best;
+   end Port_For;
+
+   function Transport_Ships (P : Player_Index) return Natural is
+      N : Natural := 0;
+   begin
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Owner = P
+           and then Is_Ship (U)
+           and then Unit_Table (G.Units (U).Kind).Capacity > 0
+         then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Transport_Ships;
+
+   function Waiting_Sea (P : Player_Index) return Natural is
+      N : Natural := 0;
+   begin
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Owner = P
+           and then G.Units (U).Sea_Target
+           and then G.Units (U).Carried_By = No_Unit
+         then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Waiting_Sea;
+
+   function Best_Transport_Kind (C : City_Id; K : out Unit_Kind)
+     return Boolean
+   is
+      Found : Boolean := False;
+   begin
+      K := Trireme;
+      for S in Ship_Kind loop
+         if Unit_Table (S).Capacity > 0 and then Can_Build_Unit (C, S)
+           and then (not Found
+                     or else Unit_Table (S).Capacity
+                       + Unit_Table (S).Moves
+                       > Unit_Table (K).Capacity + Unit_Table (K).Moves)
+         then
+            K := S;
+            Found := True;
+         end if;
+      end loop;
+      return Found;
+   end Best_Transport_Kind;
+
+   --  Can P ship units overseas (has a transport or could build one)?
+   function Can_Ferry (P : Player_Index) return Boolean is
+      K : Unit_Kind;
+   begin
+      if Transport_Ships (P) > 0 then
+         return True;
+      end if;
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner = P
+           and then Best_Transport_Kind (C, K)
+         then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Can_Ferry;
+
+   function Adjacent_To_Continent (X, Y : Integer; Cont : Natural)
+     return Boolean is
+   begin
+      for D in 1 .. 8 loop
+         if Continent_Of (X + Dir_DX (D), Y + Dir_DY (D)) = Cont then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Adjacent_To_Continent;
+
+   --  Land units next to Ship step ashore on continent Cont, as close as
+   --  possible to their own target.  Returns number landed.
+   function Unload (Ship : Unit_Id; Cont : Natural) return Natural is
+      SX : constant Integer := G.Units (Ship).X;
+      SY : constant Integer := G.Units (Ship).Y;
+      P  : constant Player_Index := G.Units (Ship).Owner;
+      Cargo : array (1 .. 8) of Unit_Id := (others => No_Unit);
+      N  : Natural := 0;
+      Landed : Natural := 0;
+      Cur : Unit_Id := G.Map (SX, SY).Units;
+   begin
+      while Cur /= No_Unit loop
+         if G.Units (Cur).Carried_By = Ship and then N < Cargo'Last then
+            N := N + 1;
+            Cargo (N) := Cur;
+         end if;
+         Cur := G.Units (Cur).Next;
+      end loop;
+      for I in 1 .. N loop
+         declare
+            C      : constant Unit_Id := Cargo (I);
+            Best   : Integer := 0;
+            Best_D : Natural := Natural'Last;
+            R      : Move_Result;
+         begin
+            for D in 1 .. 8 loop
+               declare
+                  NX : constant Integer := Wrap_X (SX + Dir_DX (D));
+                  NY : constant Integer := SY + Dir_DY (D);
+               begin
+                  if Continent_Of (NX, NY) = Cont
+                    and then (Tile_Owner (NX, NY) = No_Player
+                              or else Tile_Owner (NX, NY) = P)
+                    and then Dist (NX, NY, G.Units (C).Target_X,
+                                   G.Units (C).Target_Y) < Best_D
+                  then
+                     Best_D := Dist (NX, NY, G.Units (C).Target_X,
+                                     G.Units (C).Target_Y);
+                     Best := D;
+                  end if;
+               end;
+            end loop;
+            if Best /= 0 and then G.Units (C).Moves > 0 then
+               G.Units (C).Order := No_Order;
+               R := Move (C, SX + Dir_DX (Best), SY + Dir_DY (Best));
+               if R = Moved and then G.Units (C).Alive then
+                  G.Units (C).Sea_Target := False;
+                  G.Units (C).Wait_Turns := 0;
+                  Landed := Landed + 1;
+               end if;
+            end if;
+         end;
+      end loop;
+      return Landed;
+   end Unload;
+
+   procedure Sail_And_Land (Ship : Unit_Id) is
+      SR     : Unit_Rec renames G.Units (Ship);
+      First  : Unit_Id := No_Unit;
+      Cur    : Unit_Id := G.Map (SR.X, SR.Y).Units;
+      TX, TY : Integer;
+      Cont   : Natural;
+      Best_V : Integer := Integer'Last;
+      LX, LY : Integer := -1;
+      S      : Path_Status;
+      N      : Natural;
+      pragma Unreferenced (S, N);
+   begin
+      while Cur /= No_Unit loop
+         if G.Units (Cur).Carried_By = Ship then
+            First := Cur;
+            exit;
+         end if;
+         Cur := G.Units (Cur).Next;
+      end loop;
+      if First = No_Unit then
+         return;
+      end if;
+      TX := G.Units (First).Target_X;
+      TY := G.Units (First).Target_Y;
+      Cont := Continent_Of (TX, TY);
+      if Cont = 0 then
+         return;
+      end if;
+      if G.Map (SR.X, SR.Y).Terrain = Ocean
+        and then Adjacent_To_Continent (SR.X, SR.Y, Cont)
+      then
+         N := Unload (Ship, Cont);
+         return;
+      end if;
+      Paths.Flood (Ship, 3000);
+      for X in 0 .. Map_W - 1 loop
+         for Y in 0 .. Map_H - 1 loop
+            if Paths.Cost (X, Y) < Paths.Unreachable
+              and then G.Map (X, Y).Terrain = Ocean
+              and then G.Map (X, Y).Units = No_Unit
+              and then Adjacent_To_Continent (X, Y, Cont)
+            then
+               declare
+                  V : constant Integer :=
+                    Paths.Cost (X, Y) + 6 * Dist (X, Y, TX, TY);
+               begin
+                  if V < Best_V then
+                     Best_V := V;
+                     LX := X;
+                     LY := Y;
+                  end if;
+               end;
+            end if;
+         end loop;
+      end loop;
+      if LX < 0 then
+         SR.Wait_Turns := SR.Wait_Turns + 1;
+         return;
+      end if;
+      S := Move_Towards (Ship, LX, LY);
+      if G.Units (Ship).Alive and then G.Map (SR.X, SR.Y).Terrain = Ocean
+        and then Adjacent_To_Continent (SR.X, SR.Y, Cont)
+      then
+         N := Unload (Ship, Cont);
+      end if;
+   end Sail_And_Land;
+
+   --  Overseas site for a settler; only explored land on other continents.
+   function Find_Overseas_Site (U : Unit_Id; BX, BY : out Integer)
+     return Boolean
+   is
+      UR   : Unit_Rec renames G.Units (U);
+      P    : constant Player_Index := UR.Owner;
+      Home : constant Natural := Continent_Of (UR.X, UR.Y);
+      Best : Integer := 55;
+      V    : Integer;
+   begin
+      BX := -1;
+      BY := -1;
+      for X in 0 .. Map_W - 1 loop
+         for Y in 0 .. Map_H - 1 loop
+            if G.Map (X, Y).Terrain /= Ocean
+              and then G.Map (X, Y).Continent /= Home
+              and then Explored (P, X, Y)
+              and then Site_Ok (P, X, Y)
+            then
+               V := Site_Value (X, Y) - Dist (UR.X, UR.Y, X, Y);
+               if V > Best then
+                  Best := V;
+                  BX := X;
+                  BY := Y;
+               end if;
+            end if;
+         end loop;
+      end loop;
+      return BX >= 0;
+   end Find_Overseas_Site;
+
+   function Overseas_Sites_Known (P : Player_Index) return Boolean is
+   begin
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+            declare
+               Home : constant Natural :=
+                 Continent_Of (G.Cities (C).X, G.Cities (C).Y);
+            begin
+               for X in 0 .. Map_W - 1 loop
+                  for Y in 0 .. Map_H - 1 loop
+                     if G.Map (X, Y).Terrain /= Ocean
+                       and then G.Map (X, Y).Continent /= Home
+                       and then Explored (P, X, Y)
+                       and then Site_Ok (P, X, Y)
+                       and then Site_Value (X, Y) > 55
+                     then
+                        return True;
+                     end if;
+                  end loop;
+               end loop;
+               return False;   --  only check from the first city
+            end;
+         end if;
+      end loop;
+      return False;
+   end Overseas_Sites_Known;
+
+   --  A land unit heading overseas: walk to the port and board a ship.
+   --  Returns False when the unit has arrived and should act normally.
+   function Sea_Travel (U : Unit_Id) return Boolean is
+      UR   : Unit_Rec renames G.Units (U);
+      Port : City_Id;
+      S    : Path_Status;
+      Ship : Unit_Id;
+   begin
+      if UR.Carried_By /= No_Unit then
+         return True;    --  the ship is in charge
+      end if;
+      if Continent_Of (UR.X, UR.Y) = Continent_Of (UR.Target_X, UR.Target_Y)
+      then
+         UR.Sea_Target := False;
+         return False;
+      end if;
+      Port := Port_For (U);
+      if Port = No_City then
+         UR.Sea_Target := False;
+         UR.Job := Task_None;
+         return True;
+      end if;
+      if UR.X = G.Cities (Port).X and then UR.Y = G.Cities (Port).Y then
+         Ship := Free_Ship_At (UR.Owner, UR.X, UR.Y);
+         if Ship /= No_Unit then
+            UR.Carried_By := Ship;
+            UR.Order := Sentry;
+         else
+            UR.Wait_Turns := UR.Wait_Turns + 1;
+            if UR.Wait_Turns > 40 then
+               UR.Sea_Target := False;
+               UR.Job := Task_None;
+            end if;
+         end if;
+         return True;
+      end if;
+      S := Move_Towards (U, G.Cities (Port).X, G.Cities (Port).Y);
+      if S = Stuck then
+         UR.Sea_Target := False;
+         UR.Job := Task_None;
+      end if;
+      return True;
+   end Sea_Travel;
+
+   procedure Ship_AI (U : Unit_Id) is
+      UR  : Unit_Rec renames G.Units (U);
+      P   : constant Player_Index := UR.Owner;
+      Cap : constant Natural := Unit_Table (UR.Kind).Capacity;
+      Cargo : constant Natural := Cargo_Count (U);
+      S   : Path_Status;
+      pragma Unreferenced (S);
+
+      procedure Go_Home is
+         C : constant City_Id := Nearest_City (P, UR.X, UR.Y);
+      begin
+         if C /= No_City and then Is_Coastal (G.Cities (C).X, G.Cities (C).Y)
+         then
+            if Move_Towards (U, G.Cities (C).X, G.Cities (C).Y) = Arrived
+            then
+               Fortify (U);
+            end if;
+         else
+            Fortify (U);
+         end if;
+      end Go_Home;
+   begin
+      UR.Order := No_Order;
+      if Cap = 0 then
+         if not Try_Attack_Adjacent (U, 0.6) then
+            if G.Turn > 300 or else not Explore_Step (U) then
+               Go_Home;
+            end if;
+         end if;
+         return;
+      end if;
+
+      if Cargo > 0 then
+         --  wait in port for more passengers
+         if City_At (UR.X, UR.Y) /= No_City and then Cargo < Cap
+           and then UR.Wait_Turns < 3
+           and then Waiting_Sea (P) > 0
+         then
+            UR.Wait_Turns := UR.Wait_Turns + 1;
+            UR.Moves := 0;
+            return;
+         end if;
+         Sail_And_Land (U);
+         if G.Units (U).Alive and then UR.Wait_Turns > 8 then
+            --  cannot land anywhere: give up and go home
+            declare
+               Cur : Unit_Id := G.Map (UR.X, UR.Y).Units;
+            begin
+               while Cur /= No_Unit loop
+                  if G.Units (Cur).Carried_By = U then
+                     G.Units (Cur).Sea_Target := False;
+                     G.Units (Cur).Job := Task_None;
+                  end if;
+                  Cur := G.Units (Cur).Next;
+               end loop;
+            end;
+            UR.Wait_Turns := 0;
+            Go_Home;
+         end if;
+         return;
+      end if;
+
+      UR.Wait_Turns := 0;
+      if Waiting_Sea (P) > 0 then
+         for W in Unit_Index loop
+            if G.Units (W).Alive and then G.Units (W).Owner = P
+              and then G.Units (W).Sea_Target
+              and then G.Units (W).Carried_By = No_Unit
+            then
+               declare
+                  Port : constant City_Id := Port_For (W);
+               begin
+                  if Port /= No_City then
+                     if UR.X = G.Cities (Port).X and then UR.Y = G.Cities (Port).Y
+                     then
+                        UR.Moves := 0;    --  wait for boarding
+                     else
+                        S := Move_Towards (U, G.Cities (Port).X,
+                                           G.Cities (Port).Y);
+                     end if;
+                     return;
+                  end if;
+               end;
+            end if;
+         end loop;
+      end if;
+      if G.Turn > 300 or else not Explore_Step (U) then
+         Go_Home;
+      end if;
+   end Ship_AI;
+
    procedure Assign_Job (U : Unit_Id) is
       UR : Unit_Rec renames G.Units (U);
       P  : constant Player_Index := UR.Owner;
@@ -872,7 +1478,7 @@ package body AI is
          UR.Target_Y := G.Cities (Best).Y;
          return;
       end if;
-      if At_War_Any (P) or else
+      if At_War_Any (P) or else Barbarians_Near (P, 12) or else
         (G.Turn > 60 and then Unit_Table (UR.Kind).Attack
                               > Unit_Table (UR.Kind).Defense)
       then
@@ -930,6 +1536,41 @@ package body AI is
       return TX >= 0;
    end Find_Target_City;
 
+   function Find_Overseas_Target (U : Unit_Id; TX, TY : out Integer)
+     return Boolean
+   is
+      UR     : Unit_Rec renames G.Units (U);
+      P      : constant Player_Index := UR.Owner;
+      Home   : constant Natural := Continent_Of (UR.X, UR.Y);
+      Best_D : Natural := Natural'Last;
+   begin
+      TX := -1;
+      TY := -1;
+      if not Can_Ferry (P) or else Port_For (U) = No_City
+        or else Waiting_Sea (P) > 8
+      then
+         return False;
+      end if;
+      for C in City_Index loop
+         declare
+            CR : City_Rec renames G.Cities (C);
+         begin
+            if CR.Alive and then At_War (P, CR.Owner)
+              and then (CR.Owner /= Barbarian
+                        or else Dist (UR.X, UR.Y, CR.X, CR.Y) <= 15)
+              and then Continent_Of (CR.X, CR.Y) /= Home
+              and then Explored (P, CR.X, CR.Y)
+              and then Dist (UR.X, UR.Y, CR.X, CR.Y) < Best_D
+            then
+               Best_D := Dist (UR.X, UR.Y, CR.X, CR.Y);
+               TX := CR.X;
+               TY := CR.Y;
+            end if;
+         end;
+      end loop;
+      return TX >= 0;
+   end Find_Overseas_Target;
+
    procedure Military_AI (U : Unit_Id) is
       UR : Unit_Rec renames G.Units (U);
       P  : constant Player_Index := UR.Owner;
@@ -937,10 +1578,16 @@ package body AI is
       TX, TY : Integer;
       Guard : Natural := 0;
    begin
+      if UR.Carried_By /= No_Unit then
+         return;
+      end if;
       loop
          Guard := Guard + 1;
          exit when Guard > 4 or else not G.Units (U).Alive
            or else G.Units (U).Moves <= 0;
+         if UR.Sea_Target then
+            exit when Sea_Travel (U);
+         end if;
 
          --  opportunistic attacks
          if Try_Attack_Adjacent
@@ -979,7 +1626,8 @@ package body AI is
                      end if;
                   end if;
                when Task_Attack =>
-                  if not At_War_Any (P) then
+                  if not At_War_Any (P) and then not Barbarians_Near (P, 12)
+                  then
                      --  peace time: sit in a city
                      declare
                         C : constant City_Id := Nearest_City (P, UR.X, UR.Y);
@@ -1011,6 +1659,12 @@ package body AI is
                         end if;
                         exit;
                      end if;
+                  elsif Find_Overseas_Target (U, TX, TY) then
+                     UR.Target_X := TX;
+                     UR.Target_Y := TY;
+                     UR.Sea_Target := True;
+                     UR.Wait_Turns := 0;
+                     exit;
                   else
                      --  nothing reachable: hunt units near our cities
                      if not Explore_Step (U) then
@@ -1026,6 +1680,71 @@ package body AI is
          end if;
       end loop;
    end Military_AI;
+
+   procedure Caravan_AI (U : Unit_Id) is
+      UR     : Unit_Rec renames G.Units (U);
+      P      : constant Player_Index := UR.Owner;
+      Cont   : constant Natural := Continent_Of (UR.X, UR.Y);
+      Best   : City_Id := No_City;
+      Best_V : Integer := 0;
+      S      : Path_Status;
+      T      : City_Id;
+   begin
+      --  pick a destination
+      if UR.Job /= Task_Trade or else City_At (UR.Target_X, UR.Target_Y)
+                                         = No_City
+      then
+         for C in City_Index loop
+            declare
+               CR : City_Rec renames G.Cities (C);
+               V  : Integer := 0;
+            begin
+               if CR.Alive and then Continent_Of (CR.X, CR.Y) = Cont
+                 and then not At_War (P, CR.Owner)
+               then
+                  if Can_Help_Wonder (U, C) then
+                     V := 60;
+                  elsif Can_Trade_Route (U, C) then
+                     V := Route_Bonus (U, C);
+                  end if;
+                  V := V - Dist (UR.X, UR.Y, CR.X, CR.Y);
+                  if V > Best_V then
+                     Best_V := V;
+                     Best := C;
+                  end if;
+               end if;
+            end;
+         end loop;
+         if Best = No_City then
+            Disband (U);
+            return;
+         end if;
+         UR.Job := Task_Trade;
+         UR.Target_X := G.Cities (Best).X;
+         UR.Target_Y := G.Cities (Best).Y;
+      end if;
+      T := City_At (UR.Target_X, UR.Target_Y);
+      S := Move_Towards (U, UR.Target_X, UR.Target_Y);
+      if not G.Units (U).Alive then
+         return;
+      end if;
+      if S = Arrived or else Dist (UR.X, UR.Y, UR.Target_X, UR.Target_Y) <= 1
+      then
+         if Can_Help_Wonder (U, T) then
+            Help_Wonder (U, T);
+         elsif Can_Trade_Route (U, T) then
+            Establish_Route (U, T);
+         else
+            UR.Job := Task_None;
+         end if;
+      elsif S = Stuck then
+         UR.Job := Task_None;
+         UR.Wait_Turns := UR.Wait_Turns + 1;
+         if UR.Wait_Turns > 5 then
+            Disband (U);
+         end if;
+      end if;
+   end Caravan_AI;
 
    ------------------------------------------------------------------
    procedure Play_Turn (P : Player_Index) is
@@ -1052,8 +1771,12 @@ package body AI is
             end if;
             if G.Units (U).Kind = Settlers then
                Settler_AI (U);
+            elsif G.Units (U).Carried_By /= No_Unit then
+               null;   --  passengers wait for their ship
             elsif Is_Ship (U) then
-               Fortify (U);
+               Ship_AI (U);
+            elsif G.Units (U).Kind = Caravan then
+               Caravan_AI (U);
             elsif G.Units (U).Kind = Explorer then
                if not Explore_Step (U) then
                   Disband (U);

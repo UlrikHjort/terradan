@@ -13,7 +13,7 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 
 ## Features
 
-* 80x50 world that wraps east-west, generated from layered noise:
+* World that wraps east-west (60x40, 80x50 or 100x62), generated from layered noise:
   continents, climate bands, hills/mountains, rivers, special resources,
   tribal villages.
 * 11 terrain types, roads, irrigation, mines, clearing forest/jungle/swamp.
@@ -21,13 +21,28 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
   selectable focus (balanced/food/production/trade), food storage and
   growth, shields and unit upkeep, trade split into tax/luxury/science,
   corruption by distance to the palace, happiness and civil disorder.
-* 41 technologies, 19 unit types (land and sea, ships carry units),
-  14 city improvements and 8 wonders.
+* 46 technologies, 20 unit types (land and sea, ships carry units),
+  15 city improvements and 10 wonders.
 * Governments: Despotism, Monarchy, Republic, Democracy (+ Anarchy).
 * Combat in hit-point rounds with terrain, river, fortification,
   veteran, city walls and pikemen bonuses; stacks die together outside
   cities; zones of control. Hover over an enemy to see your attack odds.
 * Diplomacy: contact, peace, war; AIs declare war and sue for peace.
+* Barbarians: land uprisings and seaborne raids that grow with the era;
+  they can take and hold cities. A bounty is paid for each one killed.
+* Caravans: open trade routes (one-off gold and science plus permanent
+  extra trade) or carry shields to a wonder.
+* Two ways to win: conquest, or be the first to launch the Space Colony
+  (needs Space Flight); otherwise the game is decided on score in 1975.
+* Map options: small/normal/large, sparse/average/abundant land,
+  continents/islands/pangaea, barbarians on/off.
+* The AI explores by sea, ferries settlers to other islands and sends
+  invasion fleets.
+* Planned go-to routes are drawn on the map with the number of turns;
+  attacks with less than 50% odds ask for confirmation.
+* Click tiles in the city screen to choose where citizens work.
+* Synthesized sound effects (needs `paplay`, `pw-play` or `aplay`;
+  toggle under Game menu) and simple unit pictograms.
 * Computer opponents that expand, improve terrain, build, research,
   change government, defend and attack.
 * Save/load (`civ_game.sav` in the current directory).
@@ -45,6 +60,7 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 | G then click, or right-click | go to |
 | Space / W / N | skip / wait / next unit |
 | U / L | wake units on a ship / load onto a ship in a city |
+| E | caravan in a city: trade route or help wonder |
 | Shift+D | disband |
 | C | centre on unit |
 | + / - or mouse wheel | zoom |
@@ -65,7 +81,9 @@ mini-map to jump.
 | `logic` | city economy, research, movement, combat, settlers, turns |
 | `paths` | Dijkstra pathfinding |
 | `setup` | map generation and new game |
-| `ai` | computer players |
+| `ai` | computer players, including sea transport |
+| `barbarians` | barbarian raids |
+| `sound` | synthesized sound effects |
 | `game_flow` | turn sequencing, save/load |
 | `render` | Cairo drawing of tiles, cities, units |
 | `ui`, `ui_dialogs` | GtkAda main window and dialogs |
@@ -76,9 +94,10 @@ mini-map to jump.
 played by the AI (built with assertions and overflow checks):
 
     gprbuild -P sim.gpr
-    obj/sim/sim_main 400 42      # turns, seed
+    obj/sim/sim_main 400 42 ISLANDS LARGE   # turns, seed, shape, size
 
-`render_test.gpr` renders the map to a PNG without opening a window.
+`render_test.gpr` renders the map (`render_main`) and all unit icons
+(`icons_main`) to PNGs without opening a window.
 For GUI smoke tests, `CIV_AUTOSTART=<ms>` starts a game directly and
 quits after the given time; `CIV_TESTDIALOG=city|research|civs` also
 plays 60 turns and opens that dialog.

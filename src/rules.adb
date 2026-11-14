@@ -62,9 +62,15 @@ package body Rules is
               N ("Nishapur"), N ("Kashgar"), N ("Tabriz"), N ("Aleppo"),
               N ("Kabul"), N ("Ormuz"), N ("Basra"), N ("Khanbalyk"),
               N ("Khorasan"), N ("Shangtu"), N ("Kazan"), N ("Otrar"),
-              N ("Herat"))));
+              N ("Herat"))),
+      11 => (N ("Barbarians"), N ("Barbarian"),
+             (N ("Hordeburg"), N ("Raider Camp"), N ("Skullhold"),
+              N ("Ashfort"), N ("Wolfden"), N ("Blackrock"), N ("Ironhut"),
+              N ("Bonepile"), N ("Redtent"), N ("Grimwatch"), N ("Fangmoor"),
+              N ("Ravenmark"), N ("Smokehill"), N ("Thornwall"),
+              N ("Dustcamp"), N ("Stormhold"))));
 
-   function Civ (I : Civ_Index) return Civ_Info is
+   function Civ (I : Any_Civ_Index) return Civ_Info is
    begin
       return Civ_Table (I);
    end Civ;

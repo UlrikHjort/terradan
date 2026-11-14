@@ -363,11 +363,13 @@ package body World is
       if Is_Ship (U) then
          if T.Terrain = Ocean then
             if G.Units (U).Kind = Trireme then
-               --  triremes hug the coast
-               for D in 1 .. 8 loop
-                  if Is_Land (X + Dir_DX (D), Y + Dir_DY (D)) then
-                     return True;
-                  end if;
+               --  triremes stay within two tiles of land
+               for DY in -2 .. 2 loop
+                  for DX in -2 .. 2 loop
+                     if Is_Land (X + DX, Y + DY) then
+                        return True;
+                     end if;
+                  end loop;
                end loop;
                return False;
             end if;
@@ -611,7 +613,9 @@ package body World is
       PR.Visible := (others => (others => False));
       for U in Unit_Index loop
          if G.Units (U).Alive and then G.Units (U).Owner = P then
-            Reveal (P, G.Units (U).X, G.Units (U).Y, 1);
+            Reveal (P, G.Units (U).X, G.Units (U).Y,
+                    (if Is_Ship (U) or else G.Units (U).Kind = Explorer
+                     then 2 else 1));
          end if;
       end loop;
       for C in City_Index loop

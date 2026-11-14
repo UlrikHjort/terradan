@@ -25,6 +25,9 @@ with Rules; use Rules;
 with World; use World;
 with Logic; use Logic;
 with Setup;
+with Paths;
+with Sound;
+with Gtk.Check_Menu_Item; use Gtk.Check_Menu_Item;
 with Game_Flow;
 with Render;
 with UI_Dialogs;
@@ -54,6 +57,9 @@ package body UI is
    Hint        : Unbounded_String;
    Game_Ready  : Boolean := False;
    Mini_Scale  : constant := 3;
+   Path_X, Path_Y : Paths.Coord_Array;
+   Path_N      : Natural := 0;
+   Path_Turns  : Natural := 0;
 
    package String_Vectors is new Ada.Containers.Indefinite_Vectors
      (Positive, String);
@@ -305,11 +311,52 @@ package body UI is
       Tile_Lbl.Set_Text (To_String (S));
    end Update_Tile_Info;
 
+   --  Route preview: in go-to mode towards the hovered tile, otherwise
+   --  towards the selected unit's go-to destination.
+   procedure Update_Path is
+      U  : constant Unit_Id := Selected;
+      TX, TY : Integer;
+   begin
+      Path_N := 0;
+      if U = No_Unit or else not G.Units (U).Alive then
+         return;
+      end if;
+      if Goto_Mode and then Hover_X >= 0 and then On_Map (Hover_Y) then
+         TX := Hover_X;
+         TY := Hover_Y;
+      elsif G.Units (U).Order = Go_To then
+         TX := G.Units (U).Goto_X;
+         TY := G.Units (U).Goto_Y;
+      else
+         return;
+      end if;
+      if not Explored (Human, TX, TY) then
+         return;
+      end if;
+      Paths.Flood (U, 3000, TX, TY, Known_Only => True);
+      if Paths.Cost (TX, TY) >= Paths.Unreachable then
+         return;
+      end if;
+      Paths.Trace (TX, TY, Path_X, Path_Y, Path_N);
+      declare
+         Cost : constant Integer := Paths.Cost (TX, TY);
+         Full : constant Integer := Full_Moves (U);
+         Now  : constant Integer := G.Units (U).Moves;
+      begin
+         if Cost <= Now then
+            Path_Turns := 1;
+         else
+            Path_Turns := 1 + (Cost - Now + Full - 1) / Full;
+         end if;
+      end;
+   end Update_Path;
+
    procedure Refresh is
    begin
       if not Game_Ready then
          return;
       end if;
+      Update_Path;
       Update_Panel;
       Update_Tile_Info;
       Map_Area.Queue_Draw;
@@ -397,6 +444,35 @@ package body UI is
             end;
          end loop;
       end loop;
+
+      --  planned route
+      if Path_N > 1 then
+         for I in 2 .. Path_N loop
+            declare
+               SX : constant Integer := Delta_X (Center_X, Path_X (I));
+               SY : constant Integer := Path_Y (I) - Center_Y;
+               Last : constant Boolean := I = Path_N;
+            begin
+               if Last then
+                  Render.Set_RGB (Cr, 1.0, 0.9, 0.1);
+                  Arc (Cr, PX (SX) + Ts / 2.0, PY (SY) + Ts / 2.0, Ts * 0.22,
+                       0.0, 6.2832);
+                  Cairo.Fill (Cr);
+                  Select_Font_Face (Cr, "Sans", Cairo_Font_Slant_Normal,
+                                    Cairo_Font_Weight_Bold);
+                  Set_Font_Size (Cr, Ts * 0.3);
+                  Render.Set_RGB (Cr, 0.0, 0.0, 0.0);
+                  Render.Text_Centered (Cr, PX (SX) + Ts / 2.0,
+                                        PY (SY) + Ts / 2.0, Img (Path_Turns));
+               else
+                  Render.Set_RGB (Cr, 1.0, 0.9, 0.1);
+                  Arc (Cr, PX (SX) + Ts / 2.0, PY (SY) + Ts / 2.0, Ts * 0.08,
+                       0.0, 6.2832);
+                  Cairo.Fill (Cr);
+               end if;
+            end;
+         end loop;
+      end if;
 
       --  hover / goto cursor
       if Hover_X >= 0 and then On_Map (Hover_Y) then
@@ -548,6 +624,14 @@ package body UI is
          when Game_Flow.Defeat =>
             Msg := To_Unbounded_String
               ("Your civilization has fallen. Game over.");
+         when Game_Flow.Space_Victory =>
+            Msg := To_Unbounded_String
+              ("VICTORY! Your colonists set out for the stars. Your "
+               & "civilization will be remembered forever.");
+         when Game_Flow.Space_Defeat =>
+            Msg := To_Unbounded_String
+              ("The " & Civ_Name (G.Space_Winner) & " have reached the stars "
+               & "first. Their civilization will dominate history.");
          when others =>
             Msg := To_Unbounded_String
               ("The game has reached its final year.");
@@ -609,16 +693,16 @@ package body UI is
    end End_Turn;
 
    procedure New_Game_Flow is
-      Opt : constant UI_Dialogs.New_Game_Options :=
-        UI_Dialogs.New_Game_Dialog;
+      Opt : Setup.Game_Options;
    begin
-      if not Opt.Ok then
+      if not UI_Dialogs.New_Game_Dialog (Opt) then
          if not Game_Ready then
             Gtk.Main.Main_Quit;
          end if;
          return;
       end if;
-      Setup.New_Game (Opt.Civ, Opt.Opponents, Opt.Difficulty);
+      Setup.New_Game (Opt);
+      Path_N := 0;
       Game_Ready := True;
       Selected := No_Unit;
       for U in Unit_Index loop
@@ -647,6 +731,30 @@ package body UI is
         or else G.Units (U).Order = Auto_Work
       then
          G.Units (U).Order := No_Order;
+      end if;
+      --  warn before a likely losing attack
+      if On_Map (NY) and then G.Map (Wrap_X (NX), NY).Units /= No_Unit
+        and then At_War (Human, Tile_Owner (NX, NY))
+        and then Can_Attack_Tile (U, NX, NY)
+      then
+         declare
+            Odds : constant Float :=
+              Win_Chance (U, Best_Defender (NX, NY, U));
+         begin
+            if Odds < 0.5
+              and then not UI_Dialogs.Ask
+                ("Your " & Unit_Name (U) & " has only a"
+                 & Integer'Image (Integer (Odds * 100.0))
+                 & "% chance of winning against the "
+                 & Civ_Adj (Tile_Owner (NX, NY)) & " "
+                 & Unit_Name (Best_Defender (NX, NY, U))
+                 & ". Attack anyway?")
+            then
+               Hint := To_Unbounded_String ("Attack cancelled.");
+               Refresh;
+               return;
+            end if;
+         end;
       end if;
       R := Move (U, NX, NY);
       if R = Need_War then
@@ -677,6 +785,8 @@ package body UI is
             Hint := To_Unbounded_String ("Victory!");
          when Attacked_Lost =>
             Hint := To_Unbounded_String ("Your unit was destroyed.");
+         when Trade_Done =>
+            Hint := To_Unbounded_String ("The caravan has done its job.");
          when others =>
             Hint := Null_Unbounded_String;
       end case;
@@ -773,6 +883,20 @@ package body UI is
             else
                Hint := To_Unbounded_String
                  ("Cannot found a city here (too close to another city?).");
+            end if;
+         when 'e' =>
+            if G.Units (U).Kind /= Caravan then
+               Hint := To_Unbounded_String ("Only caravans can trade.");
+            elsif City_At (G.Units (U).X, G.Units (U).Y) = No_City then
+               Hint := To_Unbounded_String
+                 ("Move the caravan into a city (at least 9 tiles from home"
+                  & " for a trade route).");
+            elsif not Caravan_Arrives
+              (U, City_At (G.Units (U).X, G.Units (U).Y))
+            then
+               Hint := To_Unbounded_String
+                 ("No trade route possible here (too close to home, "
+                  & "already linked, or no free route slot).");
             end if;
          when 'f' =>
             Fortify (U);
@@ -1041,6 +1165,9 @@ package body UI is
       if X /= Hover_X or else Y /= Hover_Y then
          Hover_X := X;
          Hover_Y := Y;
+         if Goto_Mode then
+            Update_Path;
+         end if;
          Update_Tile_Info;
          Map_Area.Queue_Draw;
       end if;
@@ -1218,6 +1345,18 @@ package body UI is
       UI_Dialogs.Help_Dialog;
    end M_Help;
 
+   procedure M_Sound (Self : access Gtk_Check_Menu_Item_Record'Class) is
+   begin
+      Sound.Enabled := Self.Get_Active;
+   end M_Sound;
+
+   function Caravan_CB
+     (U : Unit_Id; C : City_Id; Can_Route, Can_Wonder : Boolean)
+      return Natural is
+   begin
+      return UI_Dialogs.Caravan_Dialog (U, C, Can_Route, Can_Wonder);
+   end Caravan_CB;
+
    procedure End_Clicked (Self : access Gtk_Button_Record'Class) is
       pragma Unreferenced (Self);
    begin
@@ -1295,6 +1434,10 @@ package body UI is
       UI_Dialogs.On_Change := On_Dialog_Change'Access;
       Logic.Ask_Human := Ask_CB'Access;
       Logic.Notify_Human := Notify_CB'Access;
+      Logic.Caravan_Choice := Caravan_CB'Access;
+      if not Ada.Environment_Variables.Exists ("CIV_AUTOSTART") then
+         Sound.Init;
+      end if;
 
       Gtk_New_Vbox (Main_Box, False, 0);
       Win.Add (Main_Box);
@@ -1305,6 +1448,16 @@ package body UI is
       Add_Item (Menu, "_New game", M_New'Access);
       Add_Item (Menu, "_Save game", M_Save'Access);
       Add_Item (Menu, "_Load game", M_Load'Access);
+      declare
+         Snd : Gtk_Check_Menu_Item;
+      begin
+         Gtk_New_With_Mnemonic (Snd, "S_ound effects");
+         Snd.Set_Active (Sound.Available);
+         Snd.Set_Sensitive (Sound.Available);
+         Sound.Enabled := Sound.Available;
+         Snd.On_Toggled (M_Sound'Access);
+         Menu.Append (Snd);
+      end;
       Add_Item (Menu, "_Quit", M_Quit'Access);
       Menu := Add_Menu (Bar, "_Civilization");
       Add_Item (Menu, "_Tax rates...", M_Tax'Access);
@@ -1336,7 +1489,7 @@ package body UI is
 
       Gtk_New (Frame);
       Gtk_New (Mini_Area);
-      Mini_Area.Set_Size_Request (Map_W * Mini_Scale, Map_H * Mini_Scale);
+      Mini_Area.Set_Size_Request (Max_W * Mini_Scale, Max_H * Mini_Scale);
       Mini_Area.Add_Events (Button_Press_Mask);
       Mini_Area.On_Draw (Mini_Draw'Access);
       Mini_Area.On_Button_Press_Event (Mini_Button'Access);

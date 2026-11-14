@@ -2,7 +2,7 @@ with World; use World;
 
 package body Paths is
 
-   type Dir_Map is array (0 .. Map_W - 1, 0 .. Map_H - 1) of Natural;
+   type Dir_Map is array (0 .. Max_W - 1, 0 .. Max_H - 1) of Natural;
    Prev_Dir : Dir_Map;     --  direction we came from (0 = start)
    Start_X, Start_Y : Integer := 0;
 
@@ -10,7 +10,7 @@ package body Paths is
       C    : Integer;
       X, Y : Integer;
    end record;
-   Heap_Max : constant := Map_W * Map_H * 8;
+   Heap_Max : constant := Max_W * Max_H * 8;
    Heap : array (1 .. Heap_Max) of Heap_Entry;
    Heap_N : Natural := 0;
 
@@ -158,5 +158,34 @@ package body Paths is
       end loop;
       return False;
    end First_Step;
+
+   procedure Trace (Tx, Ty : Integer; Xs, Ys : out Coord_Array;
+                    N : out Natural)
+   is
+      CX : Integer := Wrap_X (Tx);
+      CY : Integer := Ty;
+      D  : Natural;
+      Rev_X, Rev_Y : Coord_Array := (others => 0);
+   begin
+      Xs := (others => 0);
+      Ys := (others => 0);
+      N := 0;
+      if not On_Map (Ty) or else Cost (CX, CY) >= Unreachable then
+         return;
+      end if;
+      while N < Max_Path loop
+         N := N + 1;
+         Rev_X (N) := CX;
+         Rev_Y (N) := CY;
+         D := Prev_Dir (CX, CY);
+         exit when D = 0;
+         CX := Wrap_X (CX - Dir_DX (D));
+         CY := CY - Dir_DY (D);
+      end loop;
+      for I in 1 .. N loop
+         Xs (I) := Rev_X (N - I + 1);
+         Ys (I) := Rev_Y (N - I + 1);
+      end loop;
+   end Trace;
 
 end Paths;

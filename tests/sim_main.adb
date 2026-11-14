@@ -7,10 +7,12 @@ with Rules; use Rules;
 with Logic;
 with AI;
 with Setup;
+with Barbarians;
 
 procedure Sim_Main is
    Turns : Natural := 300;
    Seed  : Integer := 12345;
+   Flight_Seen : Boolean := False;
    procedure Report is
    begin
       Put_Line ("== Turn" & G.Turn'Image & " (" & Year_String (G.Turn) & ")");
@@ -36,9 +38,31 @@ begin
    if Ada.Command_Line.Argument_Count >= 2 then
       Seed := Integer'Value (Ada.Command_Line.Argument (2));
    end if;
-   Setup.New_Game (1, 5, 1, Seed);
+   declare
+      Opt : Setup.Game_Options;
+   begin
+      Opt.Num_AI := 5;
+      Opt.Seed := Seed;
+      Opt.Barbarians := True;
+      if Ada.Command_Line.Argument_Count >= 3 then
+         Opt.Style := Setup.Map_Style'Value (Ada.Command_Line.Argument (3));
+      end if;
+      if Ada.Command_Line.Argument_Count >= 4 then
+         Opt.Size := Setup.Map_Size'Value (Ada.Command_Line.Argument (4));
+      end if;
+      Setup.New_Game (Opt);
+   end;
    G.Players (Human).Is_Human := False;
    for T in 1 .. Turns loop
+      exit when G.Space_Winner /= No_Player;
+      if not Flight_Seen then
+         for P in 1 .. G.Num_Players loop
+            if G.Players (P).Alive and then Has_Tech (P, Space_Flight) and then not Flight_Seen then
+               Flight_Seen := True;
+               Put_Line ("first Space Flight: " & Civ_Name (P) & " turn" & G.Turn'Image);
+            end if;
+         end loop;
+      end if;
       for P in 1 .. G.Num_Players loop
          if G.Players (P).Alive then
             if G.Turn > 0 or else P > 1 then
@@ -47,6 +71,10 @@ begin
             AI.Play_Turn (P);
          end if;
       end loop;
+      if G.Barbarians and then G.Players (Barbarian).Alive then
+         Logic.Begin_Turn (Barbarian);
+         Barbarians.Play_Turn;
+      end if;
       for P in 1 .. G.Num_Players loop
          Logic.Check_Player (P);
       end loop;
@@ -54,8 +82,29 @@ begin
       if G.Turn mod 50 = 0 then
          Report;
       end if;
+      if G.Turn mod 25 = 0 then
+         for U in Unit_Index loop
+            if G.Units (U).Alive and then Is_Ship (U) then
+               Put_Line ("  ship " & Civ_Name (G.Units (U).Owner) & " " & Unit_Name (U)
+                 & " at" & G.Units (U).X'Image & G.Units (U).Y'Image
+                 & " order " & G.Units (U).Order'Image & " job " & G.Units (U).Job'Image
+                 & " cargo" & Cargo_Count (U)'Image & " wait" & G.Units (U).Wait_Turns'Image
+                 & " incity " & Boolean'Image (City_At (G.Units (U).X, G.Units (U).Y) /= No_City));
+            end if;
+         end loop;
+      end if;
    end loop;
    Report;
+   declare
+      Routes : Natural := 0;
+   begin
+      for C in City_Index loop
+         if G.Cities (C).Alive then Routes := Routes + Logic.Route_Count (C); end if;
+      end loop;
+      Put_Line ("trade routes" & Routes'Image & " space winner" & G.Space_Winner'Image
+        & " game over " & G.Game_Over'Image);
+   end;
+   Put_Line ("barbarian cities" & City_Count (Barbarian)'Image & " units" & Unit_Count (Barbarian)'Image);
    for C in City_Index loop
       if G.Cities (C).Alive and then G.Cities (C).Owner <= 2 then
          declare
@@ -86,6 +135,61 @@ begin
       for U in Unit_Index loop
          if G.Units (U).Alive and then G.Units (U).Kind = Settlers then Settl := Settl + 1; end if;
       end loop;
+      declare
+         Ships, Conts : Natural := 0;
+         Seen : array (0 .. Max_W * Max_H) of Boolean := (others => False);
+      begin
+         for U in Unit_Index loop
+            if G.Units (U).Alive and then Is_Ship (U) then Ships := Ships + 1; end if;
+         end loop;
+         for C in City_Index loop
+            if G.Cities (C).Alive and then G.Cities (C).Owner /= Barbarian
+              and then not Seen (G.Map (G.Cities (C).X, G.Cities (C).Y).Continent) then
+               Seen (G.Map (G.Cities (C).X, G.Cities (C).Y).Continent) := True;
+               Conts := Conts + 1;
+            end if;
+         end loop;
+         Put_Line ("ships" & Ships'Image & " continents settled" & Conts'Image);
+         for P in 1 .. Barbarian loop
+            declare
+               Mine : array (0 .. Max_W * Max_H) of Boolean := (others => False);
+               N, W : Natural := 0;
+            begin
+               for C in City_Index loop
+                  if G.Cities (C).Alive and then G.Cities (C).Owner = P
+                    and then not Mine (G.Map (G.Cities (C).X, G.Cities (C).Y).Continent) then
+                     Mine (G.Map (G.Cities (C).X, G.Cities (C).Y).Continent) := True;
+                     N := N + 1;
+                  end if;
+               end loop;
+               for U in Unit_Index loop
+                  if G.Units (U).Alive and then G.Units (U).Owner = P and then G.Units (U).Sea_Target then
+                     W := W + 1;
+                  end if;
+               end loop;
+               declare
+                  Foreign : Natural := 0;
+                  Home : Natural := 0;
+                  Tr : Natural := 0;
+                  Cap : constant City_Id := Capital (P);
+               begin
+                  if Cap /= No_City then Home := G.Map (G.Cities (Cap).X, G.Cities (Cap).Y).Continent; end if;
+                  for X in 0 .. Map_W - 1 loop
+                     for Y in 0 .. Map_H - 1 loop
+                        if G.Map (X, Y).Terrain /= Ocean and then G.Map (X, Y).Continent /= Home
+                          and then Explored (P, X, Y) then Foreign := Foreign + 1; end if;
+                     end loop;
+                  end loop;
+                  for U in Unit_Index loop
+                     if G.Units (U).Alive and then G.Units (U).Owner = P and then Is_Ship (U) then Tr := Tr + 1; end if;
+                  end loop;
+                  Put_Line ("   " & Civ_Name (P) & " continents" & N'Image & " sea-waiting" & W'Image
+                    & " mapmaking " & Has_Tech (P, Map_Making)'Image & " nav " & Has_Tech (P, Navigation)'Image
+                    & " ships" & Tr'Image & " foreign-explored" & Foreign'Image);
+               end;
+            end;
+         end loop;
+      end;
       Put_Line ("roads" & Roads'Image & " irr" & Irr'Image & " mines" & Mines'Image & " settlers" & Settl'Image);
    end;
    declare

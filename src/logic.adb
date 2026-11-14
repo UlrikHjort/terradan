@@ -1,6 +1,7 @@
 with World; use World;
 with Paths;
 with Rng;
+with Sound;
 
 package body Logic is
 
@@ -143,6 +144,12 @@ package body Logic is
             S.Trade := S.Trade + Y.Trade;
          end if;
       end loop;
+      for R in CR.Routes'Range loop
+         if CR.Routes (R) /= No_City and then G.Cities (CR.Routes (R)).Alive
+         then
+            S.Trade := S.Trade + Route_Trade (C, CR.Routes (R));
+         end if;
+      end loop;
 
       --  supported units
       for U in Unit_Index loop
@@ -158,9 +165,19 @@ package body Logic is
       S.Food_Upkeep := 2 * CR.Size + Settlers_N * Gov.Settler_Food;
       S.Food_Surplus := S.Food - S.Food_Upkeep;
 
-      if CR.Buildings (Pyramids) then
-         S.Shields := S.Shields + S.Shields / 4;
-      end if;
+      declare
+         Base_S : constant Integer := S.Shields;
+      begin
+         if CR.Buildings (Factory) then
+            S.Shields := S.Shields + Base_S / 2;
+         end if;
+         if CR.Buildings (Pyramids) then
+            S.Shields := S.Shields + Base_S / 4;
+         end if;
+         if Owns_Wonder (P, Hoover_Dam) then
+            S.Shields := S.Shields + Base_S / 4;
+         end if;
+      end;
       S.Shield_Surplus := S.Shields - S.Shield_Upkeep;
 
       --  corruption
@@ -311,6 +328,111 @@ package body Logic is
       return S;
    end Compute;
 
+   function Tile_Available (C : City_Id; I : Positive) return Boolean is
+      X : constant Integer := City_Tile_X (C, I);
+      Y : constant Integer := City_Tile_Y (C, I);
+      P : constant Player_Index := G.Cities (C).Owner;
+      Own : Player_Id;
+   begin
+      if not On_Map (Y) or else G.Map (X, Y).Worked_By /= No_City then
+         return False;
+      end if;
+      Own := Tile_Owner (X, Y);
+      if Own /= No_Player and then Own /= P then
+         return False;
+      end if;
+      return Explored (P, X, Y);
+   end Tile_Available;
+
+   procedure Toggle_Tile (C : City_Id; I : Positive) is
+      CR : City_Rec renames G.Cities (C);
+
+      procedure Work (J : Positive) is
+      begin
+         CR.Worked (J) := True;
+         G.Map (City_Tile_X (C, J), City_Tile_Y (C, J)).Worked_By := C;
+      end Work;
+
+      procedure Free (J : Positive) is
+      begin
+         CR.Worked (J) := False;
+         G.Map (City_Tile_X (C, J), City_Tile_Y (C, J)).Worked_By := No_City;
+      end Free;
+
+      function Value (J : Positive) return Integer is
+         Y : constant Yield :=
+           Tile_Yield (City_Tile_X (C, J), City_Tile_Y (C, J), CR.Owner, C);
+      begin
+         return 3 * Y.Food + 2 * Y.Shields + 2 * Y.Trade;
+      end Value;
+   begin
+      if I = 1 then
+         Assign_Workers (C);
+         return;
+      end if;
+      if CR.Worked (I) then
+         Free (I);
+         CR.Entertainers := CR.Entertainers + 1;
+         CR.Manual := True;
+      elsif Tile_Available (C, I) then
+         if CR.Entertainers > 0 then
+            CR.Entertainers := CR.Entertainers - 1;
+         else
+            --  move the least valuable worker here
+            declare
+               Worst : Natural := 0;
+            begin
+               for J in 2 .. Num_Radius loop
+                  if CR.Worked (J)
+                    and then (Worst = 0 or else Value (J) < Value (Worst))
+                  then
+                     Worst := J;
+                  end if;
+               end loop;
+               if Worst = 0 then
+                  return;
+               end if;
+               Free (Worst);
+            end;
+         end if;
+         Work (I);
+         CR.Manual := True;
+      end if;
+   end Toggle_Tile;
+
+   --  Keep a hand-made assignment valid (tiles lost to enemies etc.).
+   procedure Validate_Manual (C : City_Id) is
+      CR : City_Rec renames G.Cities (C);
+      Workers : Natural := 0;
+   begin
+      for I in 2 .. Num_Radius loop
+         if CR.Worked (I) then
+            declare
+               X : constant Integer := City_Tile_X (C, I);
+               Y : constant Integer := City_Tile_Y (C, I);
+               Own : constant Player_Id :=
+                 (if On_Map (Y) then Tile_Owner (X, Y) else No_Player);
+            begin
+               if not On_Map (Y) or else G.Map (X, Y).Worked_By /= C
+                 or else (Own /= No_Player and then Own /= CR.Owner)
+               then
+                  CR.Worked (I) := False;
+                  if On_Map (Y) and then G.Map (X, Y).Worked_By = C then
+                     G.Map (X, Y).Worked_By := No_City;
+                  end if;
+               else
+                  Workers := Workers + 1;
+               end if;
+            end;
+         end if;
+      end loop;
+      if Workers > CR.Size then
+         Assign_Workers (C);
+      else
+         CR.Entertainers := CR.Size - Workers;
+      end if;
+   end Validate_Manual;
+
    procedure Assign_Workers (C : City_Id) is
       CR : City_Rec renames G.Cities (C);
       P  : constant Player_Index := CR.Owner;
@@ -430,6 +552,7 @@ package body Logic is
 
       Guard : Natural := 0;
    begin
+      CR.Manual := False;
       for U in Unit_Index loop
          if G.Units (U).Alive and then G.Units (U).Home = C
            and then G.Units (U).Kind = Settlers
@@ -703,9 +826,25 @@ package body Logic is
             end if;
             CR.Buildings (B) := True;
             CR.Shields := CR.Shields - Cost;
+            if B = Space_Colony then
+               G.Wonders (B) := C;
+               G.Space_Winner := P;
+               G.Game_Over := True;
+               if P = Human then
+                  Sound.Play (Sound.Wonder_Fx);
+                  Notify ("Your colony ship has been launched from "
+                          & City_Name (C) & "! A new world awaits.");
+               else
+                  Notify ("The " & Civ_Name (P) & " have launched a colony"
+                          & " ship from " & City_Name (C) & "!");
+               end if;
+               CR.Needs_Choice := True;
+               return;
+            end if;
             if B in Wonder_Kind then
                G.Wonders (B) := C;
                if P = Human then
+                  Sound.Play (Sound.Wonder_Fx);
                   Notify ("You have completed " & Img (Building_Table (B).Name)
                           & " in " & City_Name (C) & "!");
                else
@@ -744,7 +883,11 @@ package body Logic is
       PR : Player_Rec renames G.Players (P);
       S  : City_Stats;
    begin
-      Assign_Workers (C);
+      if CR.Manual then
+         Validate_Manual (C);
+      else
+         Assign_Workers (C);
+      end if;
       S := Compute (C);
       if S.Disorder and then not CR.Disorder then
          Message (P, "Civil disorder in " & City_Name (C) & "!");
@@ -796,32 +939,57 @@ package body Logic is
 
       --  shields
       if S.Shield_Surplus < 0 then
-         --  disband the most distant supported unit
+         --  disband the least valuable supported unit
          declare
-            Far : Unit_Id := No_Unit;
-            FD  : Integer := -1;
+            Worst   : Unit_Id := No_Unit;
+            Worst_V : Integer := Integer'Last;
+            V       : Integer;
          begin
             for U in Unit_Index loop
                if G.Units (U).Alive and then G.Units (U).Home = C then
                   declare
-                     D : constant Natural :=
-                       Dist (CR.X, CR.Y, G.Units (U).X, G.Units (U).Y);
+                     K : constant Unit_Kind := G.Units (U).Kind;
                   begin
-                     if D > FD then
-                        FD := D;
-                        Far := U;
+                     V := 10 * (Unit_Table (K).Attack + Unit_Table (K).Defense)
+                       * Unit_Table (K).HP / 10;
+                     if Obsolete (P, K) then
+                        V := V - 100;
+                     end if;
+                     if K = Settlers or else Is_Ship (U)
+                       or else G.Units (U).Carried_By /= No_Unit
+                     then
+                        V := V + 1000;
+                     end if;
+                     if V < Worst_V then
+                        Worst_V := V;
+                        Worst := U;
                      end if;
                   end;
                end if;
             end loop;
-            if Far /= No_Unit then
+            if Worst /= No_Unit then
                Message (P, City_Name (C) & " cannot support "
-                        & Unit_Name (Far) & "; unit disbanded.");
-               Kill_Unit (Far);
+                        & Unit_Name (Worst) & "; unit disbanded.");
+               Kill_Unit (Worst);
             end if;
          end;
       else
          CR.Shields := CR.Shields + S.Shield_Surplus;
+      end if;
+      if not CR.Prod.Is_Unit and then CR.Prod.Building = Space_Colony
+        and then P /= Human
+      then
+         declare
+            Cost : constant Positive := Prod_Cost (C, CR.Prod);
+         begin
+            if CR.Shields * 2 >= Cost
+              and then (CR.Shields - S.Shield_Surplus) * 2 < Cost
+            then
+               Notify ("Intelligence report: the " & Civ_Name (P)
+                       & " are half way to completing a Space Colony in "
+                       & City_Name (C) & "!");
+            end if;
+         end;
       end if;
       Complete_Production (C);
 
@@ -898,6 +1066,7 @@ package body Logic is
          PR.Researching := No_Tech;
       end if;
       if P = Human then
+         Sound.Play (Sound.Tech_Fx);
          Message (Human, "You have discovered "
                   & Img (Tech_Table (T).Name) & "!");
       end if;
@@ -1134,7 +1303,7 @@ package body Logic is
    procedure Check_Player (P : Player_Index) is
       Has_Settler : Boolean := False;
    begin
-      if not G.Players (P).Alive then
+      if not G.Players (P).Alive or else P = Barbarian then
          return;
       end if;
       if City_Count (P) > 0 then
@@ -1239,9 +1408,11 @@ package body Logic is
       end;
 
       if P = Human then
+         Sound.Play (Sound.Capture_Fx);
          Notify ("You captured " & Name & "! Plunder:" & Integer'Image (Loot)
                  & " gold.");
       elsif Old = Human then
+         Sound.Play (Sound.Defeat_Fx);
          Notify ("The " & Civ_Name (P) & " captured " & Name & "!");
       else
          Message (Human, "The " & Civ_Name (P) & " captured " & Name
@@ -1296,9 +1467,19 @@ package body Logic is
                end if;
             end;
          end if;
+         if DP = Barbarian and then AP /= Barbarian then
+            G.Players (AP).Gold := G.Players (AP).Gold + 10;
+         end if;
+         if AP = Human then
+            Sound.Play (Sound.Victory_Fx);
+         elsif DP = Human then
+            Sound.Play (Sound.Defeat_Fx);
+         end if;
          if AP = Human then
             Message (Human, "Your " & A_Name & " defeated the "
-                     & Civ_Adj (DP) & " " & D_Name & ".");
+                     & Civ_Adj (DP) & " " & D_Name
+                     & (if DP = Barbarian then " (+10 gold bounty)" else "")
+                     & ".");
          elsif DP = Human then
             Message (Human, "Your " & D_Name & " was destroyed by "
                      & Civ_Adj (AP) & " " & A_Name & ".");
@@ -1311,6 +1492,11 @@ package body Logic is
             G.Units (D).Veteran := True;
          end if;
          Kill_Unit (A);
+         if AP = Human then
+            Sound.Play (Sound.Defeat_Fx);
+         elsif DP = Human then
+            Sound.Play (Sound.Victory_Fx);
+         end if;
          if AP = Human then
             Message (Human, "Your " & A_Name & " was destroyed attacking "
                      & Civ_Adj (DP) & " " & D_Name & ".");
@@ -1418,6 +1604,14 @@ package body Logic is
       end if;
 
       Own := Tile_Owner (X, Y);
+      if UR.Kind = Caravan and then G.Map (X, Y).City /= No_City
+        and then Own /= P and then not At_War (P, Own)
+      then
+         if Caravan_Arrives (U, G.Map (X, Y).City) then
+            return Trade_Done;
+         end if;
+         return Blocked;
+      end if;
       if Own /= No_Player and then Own /= P then
          if not At_War (P, Own) then
             return Need_War;
@@ -1486,8 +1680,163 @@ package body Logic is
          Enter_Hut (U);
       end if;
       Update_Visibility (P);
+      if UR.Kind = Caravan and then G.Map (X, Y).City /= No_City
+        and then Caravan_Arrives (U, G.Map (X, Y).City)
+      then
+         return Trade_Done;
+      end if;
       return Moved;
    end Move;
+
+   ------------------------------------------------------------------
+   --  Caravans and trade routes
+   ------------------------------------------------------------------
+   function Base_Trade (C : City_Id) return Integer is
+      CR : City_Rec renames G.Cities (C);
+      N  : Integer := 0;
+   begin
+      for I in 1 .. Num_Radius loop
+         if CR.Worked (I) and then On_Map (City_Tile_Y (C, I)) then
+            N := N + Tile_Yield (City_Tile_X (C, I), City_Tile_Y (C, I),
+                                 CR.Owner, C).Trade;
+         end if;
+      end loop;
+      return N;
+   end Base_Trade;
+
+   function Route_Trade (C, Partner : City_Id) return Integer is
+      V : Integer := (Base_Trade (C) + Base_Trade (Partner) + 4) / 8;
+   begin
+      if G.Cities (C).Owner /= G.Cities (Partner).Owner then
+         V := V + V / 2;
+      end if;
+      return Integer'Max (1, V);
+   end Route_Trade;
+
+   function Route_Count (C : City_Id) return Natural is
+      N : Natural := 0;
+   begin
+      for R of G.Cities (C).Routes loop
+         if R /= No_City and then G.Cities (R).Alive then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Route_Count;
+
+   function Has_Route (C, T : City_Id) return Boolean is
+   begin
+      for R of G.Cities (C).Routes loop
+         if R = T then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Has_Route;
+
+   procedure Add_Route (C, T : City_Id) is
+      CR : City_Rec renames G.Cities (C);
+   begin
+      for I in CR.Routes'Range loop
+         if CR.Routes (I) = No_City or else not G.Cities (CR.Routes (I)).Alive
+         then
+            CR.Routes (I) := T;
+            return;
+         end if;
+      end loop;
+   end Add_Route;
+
+   function Can_Trade_Route (U : Unit_Id; T : City_Id) return Boolean is
+      UR : Unit_Rec renames G.Units (U);
+      H  : constant City_Id := UR.Home;
+   begin
+      return UR.Kind = Caravan and then T /= No_City
+        and then G.Cities (T).Alive
+        and then H /= No_City and then H /= T and then G.Cities (H).Alive
+        and then G.Cities (H).Owner = UR.Owner
+        and then Dist (G.Cities (H).X, G.Cities (H).Y,
+                       G.Cities (T).X, G.Cities (T).Y) >= 9
+        and then not Has_Route (H, T)
+        and then Route_Count (H) < Max_Routes;
+   end Can_Trade_Route;
+
+   function Route_Bonus (U : Unit_Id; T : City_Id) return Integer is
+      H : constant City_Id := G.Units (U).Home;
+      D : constant Natural := Dist (G.Cities (H).X, G.Cities (H).Y,
+                                    G.Cities (T).X, G.Cities (T).Y);
+      V : Integer := (D + 10) * (Base_Trade (H) + Base_Trade (T) + 2) / 12;
+   begin
+      if G.Cities (T).Owner /= G.Units (U).Owner then
+         V := V * 2;
+      end if;
+      return V;
+   end Route_Bonus;
+
+   procedure Establish_Route (U : Unit_Id; T : City_Id) is
+      P     : constant Player_Index := G.Units (U).Owner;
+      H     : constant City_Id := G.Units (U).Home;
+      Bonus : constant Integer := Route_Bonus (U, T);
+   begin
+      if not Can_Trade_Route (U, T) then
+         return;
+      end if;
+      G.Players (P).Gold := G.Players (P).Gold + Bonus;
+      G.Players (P).Bulbs := G.Players (P).Bulbs + Bonus;
+      Add_Route (H, T);
+      if G.Cities (T).Owner = P and then not Has_Route (T, H)
+        and then Route_Count (T) < Max_Routes
+      then
+         Add_Route (T, H);
+      end if;
+      Message (P, "Trade route established between " & City_Name (H)
+               & " and " & City_Name (T) & ". Revenue:" & Integer'Image (Bonus)
+               & " gold and" & Integer'Image (Bonus) & " bulbs.");
+      Kill_Unit (U);
+   end Establish_Route;
+
+   function Can_Help_Wonder (U : Unit_Id; T : City_Id) return Boolean is
+   begin
+      return G.Units (U).Kind = Caravan and then T /= No_City
+        and then G.Cities (T).Alive
+        and then G.Cities (T).Owner = G.Units (U).Owner
+        and then not G.Cities (T).Prod.Is_Unit
+        and then G.Cities (T).Prod.Building in Wonder_Kind;
+   end Can_Help_Wonder;
+
+   procedure Help_Wonder (U : Unit_Id; T : City_Id) is
+   begin
+      if not Can_Help_Wonder (U, T) then
+         return;
+      end if;
+      G.Cities (T).Shields := G.Cities (T).Shields
+        + Unit_Table (Caravan).Cost;
+      Message (G.Units (U).Owner, "Caravan helps build "
+               & Prod_Name (G.Cities (T).Prod) & " in " & City_Name (T)
+               & ".");
+      Kill_Unit (U);
+   end Help_Wonder;
+
+   function Caravan_Arrives (U : Unit_Id; T : City_Id) return Boolean is
+      Can_R : constant Boolean := Can_Trade_Route (U, T);
+      Can_W : constant Boolean := Can_Help_Wonder (U, T);
+   begin
+      if not G.Players (G.Units (U).Owner).Is_Human
+        or else Caravan_Choice = null
+        or else not (Can_R or else Can_W)
+      then
+         return False;
+      end if;
+      case Caravan_Choice (U, T, Can_R, Can_W) is
+         when 1 =>
+            Establish_Route (U, T);
+            return not G.Units (U).Alive;
+         when 2 =>
+            Help_Wonder (U, T);
+            return not G.Units (U).Alive;
+         when others =>
+            return False;
+      end case;
+   end Caravan_Arrives;
 
    ------------------------------------------------------------------
    --  Settlers
@@ -1528,6 +1877,9 @@ package body Logic is
       G.Cities (C).Prod := (Is_Unit => True, Unit => Warriors,
                             Building => Barracks);
       Message (P, "The city of " & City_Name (C) & " is founded.");
+      if P = Human then
+         Sound.Play (Sound.City_Fx);
+      end if;
       Update_Visibility (P);
    end Found_City;
 
@@ -2044,6 +2396,9 @@ package body Logic is
       G.Players (Q).Relations (P) := War;
       G.Players (P).Relation_Age (Q) := 0;
       G.Players (Q).Relation_Age (P) := 0;
+      if P = Human or else Q = Human then
+         Sound.Play (Sound.War_Fx);
+      end if;
       if P = Human then
          Message (Human, "You declare war on the " & Civ_Name (Q) & ".");
       elsif Q = Human then

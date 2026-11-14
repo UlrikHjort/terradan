@@ -3,7 +3,7 @@ project Render_Test is
    for Source_Dirs use ("src", "tests");
    for Object_Dir use "obj/rt";
    for Exec_Dir use "obj/rt";
-   for Main use ("render_main.adb");
+   for Main use ("render_main.adb", "icons_main.adb");
    for Excluded_Source_Files use ("ui.adb", "ui.ads", "ui_dialogs.adb", "ui_dialogs.ads", "civ_main.adb", "sim_main.adb");
    package Compiler is
       for Default_Switches ("Ada") use ("-O1", "-gnat2012", "-gnata", "-g");

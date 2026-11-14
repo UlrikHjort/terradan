@@ -77,6 +77,8 @@ package Rules is
                     No_Tech, False, 0, False, False),
       Explorer  => (To_Name ("Explorer"), "Ex", 0, 1, 1, 10, 1, 20,
                     No_Tech, False, 0, False, False),
+      Caravan   => (To_Name ("Caravan"), "Cr", 0, 1, 1, 10, 1, 50,
+                    Trade, False, 0, False, False),
       Warriors  => (To_Name ("Warriors"), "Wa", 1, 1, 1, 10, 1, 10,
                     No_Tech, False, 0, False, True),
       Phalanx   => (To_Name ("Phalanx"), "Ph", 1, 2, 1, 10, 1, 20,
@@ -171,7 +173,16 @@ package Rules is
       Conscription      => (To_Name ("Conscription"), Democracy, Metallurgy),
       Steam_Engine      => (To_Name ("Steam Engine"), Physics, Invention),
       Machine_Tools     => (To_Name ("Machine Tools"), Steam_Engine,
-                            Conscription));
+                            Conscription),
+      Railroad          => (To_Name ("Railroad"), Steam_Engine,
+                            Bridge_Building),
+      Electricity       => (To_Name ("Electricity"), Metallurgy, Magnetism),
+      Industrialization => (To_Name ("Industrialization"), Railroad,
+                            Banking),
+      Electronics       => (To_Name ("Electronics"), Electricity,
+                            Industrialization),
+      Space_Flight      => (To_Name ("Space Flight"), Electronics,
+                            Machine_Tools));
 
    ------------------------------------------------------------------
    type Building_Info is record
@@ -213,6 +224,8 @@ package Rules is
                        To_Name ("+50% science")),
       Bank         => (To_Name ("Bank"), 120, 2, Banking, Marketplace,
                        To_Name ("+50% tax and luxury")),
+      Factory      => (To_Name ("Factory"), 140, 3, Industrialization,
+                       Factory, To_Name ("+50% shields")),
       Pyramids     => (To_Name ("Pyramids"), 180, 0, Bronze_Working,
                        Pyramids, To_Name ("+25% shields in city")),
       Colossus     => (To_Name ("Colossus"), 160, 0, Bronze_Working,
@@ -230,7 +243,11 @@ package Rules is
                        Magellan, To_Name ("+1 move for ships")),
       Newton_College => (To_Name ("Isaac Newton's College"), 300, 0,
                          Theory_Of_Gravity, Newton_College,
-                         To_Name ("+100% science in city")));
+                         To_Name ("+100% science in city")),
+      Hoover_Dam   => (To_Name ("Hoover Dam"), 400, 0, Electronics,
+                       Hoover_Dam, To_Name ("+25% shields all cities")),
+      Space_Colony => (To_Name ("Space Colony"), 900, 0, Space_Flight,
+                       Space_Colony, To_Name ("Wins the game!")));
 
    ------------------------------------------------------------------
    type Gov_Info is record
@@ -260,8 +277,10 @@ package Rules is
                     2, False, 2));
 
    ------------------------------------------------------------------
-   Num_Civs : constant := 10;
+   Num_Civs : constant := 10;                 --  playable civilizations
+   Barbarian_Civ : constant := Num_Civs + 1;
    subtype Civ_Index is Positive range 1 .. Num_Civs;
+   subtype Any_Civ_Index is Positive range 1 .. Barbarian_Civ;
    Names_Per_Civ : constant := 16;
    type Name_List is array (1 .. Names_Per_Civ) of Name_String;
 
@@ -271,8 +290,8 @@ package Rules is
       Cities : Name_List;
    end record;
 
-   type Civ_Table_Type is array (Civ_Index) of Civ_Info;
-   function Civ (I : Civ_Index) return Civ_Info;
+   type Civ_Table_Type is array (Any_Civ_Index) of Civ_Info;
+   function Civ (I : Any_Civ_Index) return Civ_Info;
 
    --  Display colour of each player slot
    type RGB is record
@@ -286,7 +305,8 @@ package Rules is
       (0.20, 0.85, 0.95),  --  cyan
       (0.90, 0.30, 0.90),  --  magenta
       (1.00, 0.55, 0.10),  --  orange
-      (0.55, 0.45, 0.95)); --  violet
+      (0.55, 0.45, 0.95),  --  violet
+      (0.30, 0.08, 0.08)); --  barbarians: dark red
 
    --  Work turns for settlers on a terrain
    function Work_Turns (T : Terrain_Kind; O : Order_Kind) return Natural;

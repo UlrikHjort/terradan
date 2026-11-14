@@ -2,18 +2,24 @@
 
 package Civ_Types is
 
-   Map_W : constant := 80;
-   Map_H : constant := 50;
+   --  Arrays are sized for the largest map; the actual size is chosen
+   --  when a game starts (see Map_W / Map_H, kept in sync with Game_State).
+   Max_W : constant := 100;
+   Max_H : constant := 64;
+   Map_W : Integer := 80;
+   Map_H : Integer := 50;
 
    type Terrain_Kind is
      (Ocean, Grassland, Plains, Desert, Tundra, Arctic,
       Forest, Jungle, Swamp, Hills, Mountains);
 
-   Max_Players : constant := 7;
+   Max_Players : constant := 8;
    subtype Player_Id is Natural range 0 .. Max_Players;
    No_Player : constant Player_Id := 0;
    subtype Player_Index is Player_Id range 1 .. Max_Players;
    Human : constant Player_Index := 1;
+   Last_Civ_Player : constant Player_Index := 7;   --  1 .. 7 are civs
+   Barbarian : constant Player_Index := 8;
 
    Max_Units : constant := 2000;
    subtype Unit_Id is Natural range 0 .. Max_Units;
@@ -26,7 +32,7 @@ package Civ_Types is
    subtype City_Index is City_Id range 1 .. Max_Cities;
 
    type Unit_Kind is
-     (Settlers, Explorer, Warriors, Phalanx, Archers, Horsemen, Legion,
+     (Settlers, Explorer, Caravan, Warriors, Phalanx, Archers, Horsemen, Legion,
       Chariot, Catapult, Pikemen, Knights, Musketeers, Cannon, Riflemen,
       Artillery, Trireme, Caravel, Frigate, Ironclad);
    subtype Ship_Kind is Unit_Kind range Trireme .. Ironclad;
@@ -41,16 +47,17 @@ package Civ_Types is
       Feudalism, Chivalry, Monotheism, Banking, University, Navigation,
       Physics, Invention, Gunpowder, Magnetism, Metallurgy,
       Theory_Of_Gravity, Economics, Democracy, Conscription, Steam_Engine,
-      Machine_Tools);
+      Machine_Tools, Railroad, Electricity, Industrialization, Electronics,
+      Space_Flight);
    subtype Real_Tech is Tech_Kind range Alphabet .. Tech_Kind'Last;
 
    type Building_Kind is
      (Palace, Barracks, Granary, Temple, City_Walls, Library, Marketplace,
       Courthouse, Harbour, Aqueduct, Colosseum, Cathedral, University_B,
-      Bank,
+      Bank, Factory,
       Pyramids, Colossus, Hanging_Gardens, Great_Wall, Copernicus,
-      Michelangelo, Magellan, Newton_College);
-   subtype Wonder_Kind is Building_Kind range Pyramids .. Newton_College;
+      Michelangelo, Magellan, Newton_College, Hoover_Dam, Space_Colony);
+   subtype Wonder_Kind is Building_Kind range Pyramids .. Space_Colony;
 
    type Government_Kind is (Anarchy, Despotism, Monarchy, Republic, Democracy);
 
@@ -63,7 +70,7 @@ package Civ_Types is
 
    type AI_Task_Kind is
      (Task_None, Task_Settle, Task_Defend, Task_Attack, Task_Explore,
-      Task_Work);
+      Task_Work, Task_Ferry, Task_Trade);
 
    type Focus_Kind is (Balanced, Food_Focus, Shield_Focus, Trade_Focus);
 
@@ -114,8 +121,8 @@ package Civ_Types is
       Continent  : Natural := 0;
    end record;
 
-   type Map_Array is array (0 .. Map_W - 1, 0 .. Map_H - 1) of Tile_Rec;
-   type Bool_Map is array (0 .. Map_W - 1, 0 .. Map_H - 1) of Boolean;
+   type Map_Array is array (0 .. Max_W - 1, 0 .. Max_H - 1) of Tile_Rec;
+   type Bool_Map is array (0 .. Max_W - 1, 0 .. Max_H - 1) of Boolean;
    pragma Pack (Bool_Map);
 
    type Unit_Rec is record
@@ -138,9 +145,12 @@ package Civ_Types is
       Target_Y   : Integer := 0;
       Wait_Turns : Natural := 0;
       Done       : Boolean := False;      --  human pressed "skip"
+      Sea_Target : Boolean := False;      --  AI: target is overseas
    end record;
 
    type Worked_Array is array (1 .. Num_Radius) of Boolean;
+   Max_Routes : constant := 3;
+   type Route_Array is array (1 .. Max_Routes) of City_Id;
    type Building_Set is array (Building_Kind) of Boolean;
 
    type City_Rec is record
@@ -160,6 +170,8 @@ package Civ_Types is
       Needs_Choice : Boolean := False;
       Founded      : Natural := 0;
       Bought       : Boolean := False;
+      Routes       : Route_Array := (others => No_City);
+      Manual       : Boolean := False;   --  tiles chosen by the player
    end record;
 
    type Tech_Set is array (Tech_Kind) of Boolean;
@@ -204,6 +216,10 @@ package Civ_Types is
       Difficulty  : Natural := 1;   --  0 easy, 1 normal, 2 hard
       Game_Over   : Boolean := False;
       Seed        : Integer := 0;
+      Width       : Integer := 80;
+      Height      : Integer := 50;
+      Barbarians  : Boolean := True;
+      Space_Winner : Player_Id := No_Player;
    end record;
 
 end Civ_Types;

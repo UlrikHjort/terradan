@@ -6,7 +6,7 @@ package Paths is
 
    Unreachable : constant Integer := Integer'Last / 2;
 
-   type Cost_Map is array (0 .. Map_W - 1, 0 .. Map_H - 1) of Integer;
+   type Cost_Map is array (0 .. Max_W - 1, 0 .. Max_H - 1) of Integer;
    Cost : Cost_Map;
 
    --  Flood from unit U.  Tiles occupied by foreign units/cities are only
@@ -21,5 +21,11 @@ package Paths is
    --  After Flood: first step towards (Tx, Ty).  False if unreachable.
    function First_Step (Tx, Ty : Integer; Nx, Ny : out Integer)
      return Boolean;
+
+   --  After Flood: the whole route from the start to (Tx, Ty).
+   Max_Path : constant := 400;
+   type Coord_Array is array (1 .. Max_Path) of Integer;
+   procedure Trace (Tx, Ty : Integer; Xs, Ys : out Coord_Array;
+                    N : out Natural);
 
 end Paths;

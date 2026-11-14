@@ -385,6 +385,204 @@ package body Render is
       Text_Outlined (Cr, Px + Ts / 2.0, Py + Ts * 1.12, City_Name (C));
    end Draw_City_Name;
 
+   ------------------------------------------------------------------
+   --  Unit pictograms, drawn in a box at (X0, Y0) of size W.
+   ------------------------------------------------------------------
+   procedure Draw_Icon
+     (Cr : Cairo_Context; X0, Y0, W : Gdouble; K : Unit_Kind)
+   is
+      function X (F : Float) return Gdouble is (X0 + W * Gdouble (F));
+      function Y (F : Float) return Gdouble is (Y0 + W * Gdouble (F));
+      LW : constant Gdouble := Gdouble'Max (1.2, W * 0.07);
+
+      procedure Line (X1, Y1, X2, Y2 : Float; Width : Gdouble := LW) is
+      begin
+         Set_Line_Width (Cr, Width);
+         Move_To (Cr, X (X1), Y (Y1));
+         Line_To (Cr, X (X2), Y (Y2));
+         Stroke (Cr);
+      end Line;
+
+      procedure Disc (CX, CY, R : Float) is
+      begin
+         Arc (Cr, X (CX), Y (CY), W * Gdouble (R), 0.0, 2.0 * Pi);
+         Fill (Cr);
+      end Disc;
+
+      procedure Ring (CX, CY, R : Float) is
+      begin
+         Set_Line_Width (Cr, LW);
+         Arc (Cr, X (CX), Y (CY), W * Gdouble (R), 0.0, 2.0 * Pi);
+         Stroke (Cr);
+      end Ring;
+
+      procedure Box (X1, Y1, X2, Y2 : Float) is
+      begin
+         Rectangle (Cr, X (X1), Y (Y1), X (X2) - X (X1), Y (Y2) - Y (Y1));
+         Fill (Cr);
+      end Box;
+
+      procedure Poly3 (X1, Y1, X2, Y2, X3, Y3 : Float) is
+      begin
+         Tri (Cr, X (X1), Y (Y1), X (X2), Y (Y2), X (X3), Y (Y3));
+         Fill (Cr);
+      end Poly3;
+
+      --  stick figure centred at CX
+      procedure Person (CX : Float) is
+      begin
+         Disc (CX, 0.2, 0.09);
+         Line (CX, 0.3, CX, 0.62);
+         Line (CX, 0.62, CX - 0.11, 0.9);
+         Line (CX, 0.62, CX + 0.11, 0.9);
+         Line (CX - 0.13, 0.42, CX + 0.13, 0.42);
+      end Person;
+
+      procedure Horse (Rider : Boolean) is
+      begin
+         Box (0.18, 0.48, 0.72, 0.66);              --  body
+         Line (0.70, 0.52, 0.84, 0.30, LW * 1.6);    --  neck
+         Disc (0.86, 0.30, 0.07);                    --  head
+         Line (0.22, 0.64, 0.20, 0.92);
+         Line (0.34, 0.64, 0.36, 0.92);
+         Line (0.58, 0.64, 0.56, 0.92);
+         Line (0.68, 0.64, 0.70, 0.92);
+         Line (0.18, 0.52, 0.08, 0.68);              --  tail
+         if Rider then
+            Disc (0.45, 0.18, 0.08);
+            Line (0.45, 0.25, 0.45, 0.48, LW * 1.3);
+         end if;
+      end Horse;
+
+      procedure Wheel (CX, CY, R : Float) is
+      begin
+         Ring (CX, CY, R);
+         Disc (CX, CY, R * 0.3);
+      end Wheel;
+
+      procedure Hull (Low : Boolean) is
+      begin
+         Move_To (Cr, X (0.05), Y (0.62));
+         Line_To (Cr, X (0.95), Y (0.62));
+         Line_To (Cr, X (0.80), Y (0.85));
+         Line_To (Cr, X (0.20), Y (0.85));
+         Close_Path (Cr);
+         Fill (Cr);
+         if Low then
+            Box (0.30, 0.52, 0.70, 0.62);
+         end if;
+      end Hull;
+
+      procedure Mast (MX : Float; Square : Boolean) is
+      begin
+         Line (MX, 0.62, MX, 0.08);
+         if Square then
+            Box (MX - 0.14, 0.18, MX + 0.14, 0.45);
+         else
+            Poly3 (MX + 0.02, 0.1, MX + 0.02, 0.55, MX + 0.26, 0.55);
+         end if;
+      end Mast;
+   begin
+      Set_Line_Cap (Cr, Cairo_Line_Cap_Round);
+      case K is
+         when Settlers =>
+            Box (0.18, 0.42, 0.82, 0.66);
+            Set_Line_Width (Cr, LW);
+            Arc (Cr, X (0.5), Y (0.44), W * 0.3, Pi, 2.0 * Pi);
+            Stroke (Cr);
+            Wheel (0.3, 0.76, 0.11);
+            Wheel (0.7, 0.76, 0.11);
+         when Explorer =>
+            Person (0.42);
+            Line (0.62, 0.3, 0.7, 0.9);
+            Box (0.30, 0.08, 0.54, 0.12);
+         when Caravan =>
+            Box (0.25, 0.35, 0.55, 0.6);
+            Box (0.5, 0.42, 0.8, 0.6);
+            Line (0.1, 0.6, 0.9, 0.6);
+            Wheel (0.32, 0.75, 0.1);
+            Wheel (0.7, 0.75, 0.1);
+         when Warriors =>
+            Person (0.4);
+            Line (0.55, 0.42, 0.72, 0.18, LW * 1.4);
+            Disc (0.74, 0.16, 0.08);
+         when Phalanx =>
+            Person (0.35);
+            Disc (0.55, 0.5, 0.18);
+            Line (0.78, 0.05, 0.78, 0.95);
+         when Archers =>
+            Person (0.38);
+            Set_Line_Width (Cr, LW);
+            Arc (Cr, X (0.55), Y (0.45), W * 0.3, -Pi / 2.2, Pi / 2.2);
+            Stroke (Cr);
+            Line (0.59, 0.17, 0.59, 0.73, LW * 0.6);
+            Line (0.4, 0.45, 0.88, 0.45, LW * 0.8);
+         when Horsemen =>
+            Horse (Rider => True);
+         when Legion =>
+            Person (0.35);
+            Box (0.5, 0.3, 0.72, 0.72);
+            Line (0.2, 0.42, 0.12, 0.12, LW * 1.2);
+         when Chariot =>
+            Wheel (0.35, 0.68, 0.2);
+            Box (0.2, 0.4, 0.55, 0.52);
+            Line (0.55, 0.48, 0.9, 0.48);
+            Disc (0.86, 0.3, 0.08);
+            Line (0.84, 0.36, 0.84, 0.5);
+         when Catapult =>
+            Line (0.12, 0.72, 0.88, 0.72, LW * 1.4);
+            Wheel (0.25, 0.8, 0.1);
+            Wheel (0.75, 0.8, 0.1);
+            Line (0.4, 0.7, 0.75, 0.18, LW * 1.3);
+            Disc (0.77, 0.16, 0.09);
+         when Pikemen =>
+            Person (0.38);
+            Line (0.15, 0.95, 0.85, 0.02, LW * 1.1);
+            Box (0.5, 0.4, 0.64, 0.62);
+         when Knights =>
+            Horse (Rider => True);
+            Line (0.3, 0.28, 0.98, 0.12, LW * 1.1);
+         when Musketeers =>
+            Person (0.38);
+            Poly3 (0.24, 0.12, 0.52, 0.12, 0.38, 0.03);
+            Line (0.45, 0.55, 0.88, 0.22, LW * 1.2);
+         when Cannon =>
+            Line (0.2, 0.62, 0.85, 0.38, LW * 2.6);
+            Wheel (0.4, 0.72, 0.16);
+         when Riflemen =>
+            Person (0.38);
+            Set_Line_Width (Cr, LW);
+            Arc (Cr, X (0.38), Y (0.2), W * 0.12, Pi, 2.0 * Pi);
+            Fill (Cr);
+            Line (0.45, 0.6, 0.85, 0.12, LW * 1.1);
+         when Artillery =>
+            Line (0.1, 0.66, 0.92, 0.3, LW * 2.2);
+            Wheel (0.32, 0.74, 0.14);
+            Wheel (0.62, 0.74, 0.14);
+         when Trireme =>
+            Hull (False);
+            Mast (0.5, True);
+            for I in 0 .. 3 loop
+               Line (0.25 + 0.15 * Float (I), 0.8, 0.18 + 0.15 * Float (I),
+                     0.97, LW * 0.7);
+            end loop;
+         when Caravel =>
+            Hull (False);
+            Mast (0.35, False);
+            Mast (0.62, False);
+         when Frigate =>
+            Hull (False);
+            Mast (0.28, True);
+            Mast (0.52, True);
+            Mast (0.76, True);
+         when Ironclad =>
+            Hull (True);
+            Box (0.58, 0.28, 0.68, 0.52);
+            Line (0.35, 0.56, 0.12, 0.5, LW * 1.4);
+      end case;
+      Set_Line_Cap (Cr, Cairo_Line_Cap_Butt);
+   end Draw_Icon;
+
    procedure Draw_Unit
      (Cr : Cairo_Context; Px, Py, Ts : Gdouble; U : Unit_Id;
       Stacked : Boolean; Highlight : Boolean := False)
@@ -430,8 +628,13 @@ package body Render is
       else
          Set_RGB (Cr, 1.0, 1.0, 1.0);
       end if;
-      Text_Centered (Cr, Px + Ts / 2.0, Py + Ts / 2.0,
-                     Unit_Table (UR.Kind).Abbrev);
+      if Ts >= 28.0 then
+         Draw_Icon (Cr, Px + I + W * 0.1, Py + I + W * 0.08, W * 0.8,
+                    UR.Kind);
+      else
+         Text_Centered (Cr, Px + Ts / 2.0, Py + Ts / 2.0,
+                        Unit_Table (UR.Kind).Abbrev);
+      end if;
 
       if UR.Veteran then
          Set_RGB (Cr, 1.0, 0.8, 0.0);

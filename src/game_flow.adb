@@ -3,6 +3,7 @@ with Civ_Types; use Civ_Types;
 with World; use World;
 with Logic;
 with AI;
+with Barbarians;
 
 package body Game_Flow is
 
@@ -11,6 +12,11 @@ package body Game_Flow is
    function Status return Outcome is
       Others_Alive : Boolean := False;
    begin
+      if G.Space_Winner = Human then
+         return Space_Victory;
+      elsif G.Space_Winner /= No_Player then
+         return Space_Defeat;
+      end if;
       if not G.Players (Human).Alive then
          return Defeat;
       end if;
@@ -36,9 +42,17 @@ package body Game_Flow is
       for P in 2 .. G.Num_Players loop
          if G.Players (P).Alive then
             Logic.Begin_Turn (P);
+            if G.Space_Winner /= No_Player then
+               G.Game_Over := True;
+               return;
+            end if;
             AI.Play_Turn (P);
          end if;
       end loop;
+      if G.Barbarians and then G.Players (Barbarian).Alive then
+         Logic.Begin_Turn (Barbarian);
+         Barbarians.Play_Turn;
+      end if;
       for P in 1 .. G.Num_Players loop
          Logic.Check_Player (P);
       end loop;
@@ -48,6 +62,10 @@ package body Game_Flow is
          return;
       end if;
       Logic.Begin_Turn (Human);
+      if G.Space_Winner /= No_Player then
+         G.Game_Over := True;
+         return;
+      end if;
       Logic.Run_Orders (Human);
       Update_Visibility (Human);
    end End_Human_Turn;
@@ -89,6 +107,8 @@ package body Game_Flow is
       Game_State'Read (Stream (F), Temp.all);
       Close (F);
       G := Temp.all;
+      Map_W := G.Width;
+      Map_H := G.Height;
       Clear_Messages;
       Message (Human, "Game loaded.");
       return True;

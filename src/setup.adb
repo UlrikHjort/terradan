@@ -6,9 +6,9 @@ with Rng;
 
 package body Setup is
 
-   type Grid is array (0 .. Map_W - 1, 0 .. Map_H - 1) of Float;
-   type Mask is array (0 .. Map_W - 1, 0 .. Map_H - 1) of Boolean;
-   Cont_Sizes : array (0 .. Map_W * Map_H) of Natural := (others => 0);
+   type Grid is array (0 .. Max_W - 1, 0 .. Max_H - 1) of Float;
+   type Mask is array (0 .. Max_W - 1, 0 .. Max_H - 1) of Boolean;
+   Cont_Sizes : array (0 .. Max_W * Max_H) of Natural := (others => 0);
 
    --  Value noise wrapping in X.  Cell must divide Map_W.
    procedure Add_Noise (N : in out Grid; Cell : Positive; Weight : Float) is
@@ -58,8 +58,8 @@ package body Setup is
       Acc   : Natural := 0;
       Want  : Natural;
    begin
-      for X in N'Range (1) loop
-         for Y in N'Range (2) loop
+      for X in 0 .. Map_W - 1 loop
+         for Y in 0 .. Map_H - 1 loop
             if M (X, Y) then
                Lo := Float'Min (Lo, N (X, Y));
                Hi := Float'Max (Hi, N (X, Y));
@@ -70,8 +70,8 @@ package body Setup is
       if Total = 0 or else Hi <= Lo then
          return Hi;
       end if;
-      for X in N'Range (1) loop
-         for Y in N'Range (2) loop
+      for X in 0 .. Map_W - 1 loop
+         for Y in 0 .. Map_H - 1 loop
             if M (X, Y) then
                Hist (Integer (Float (Bins) * (N (X, Y) - Lo) / (Hi - Lo))) :=
                  Hist (Integer (Float (Bins) * (N (X, Y) - Lo) / (Hi - Lo)))
@@ -101,7 +101,7 @@ package body Setup is
             end loop;
          end loop;
       end Count_Sizes;
-      Stack : array (1 .. Map_W * Map_H) of Natural;
+      Stack : array (1 .. Max_W * Max_H) of Natural;
       SP    : Natural;
    begin
       for X in 0 .. Map_W - 1 loop
@@ -152,7 +152,7 @@ package body Setup is
       return Cont_Sizes (Id);
    end Continent_Size;
 
-   procedure Generate_Map is
+   procedure Generate_Map (Opt : Game_Options) is
       Elev  : Grid := (others => (others => 0.0));
       Rough : Grid := (others => (others => 0.0));
       Humid : Grid := (others => (others => 0.0));
@@ -164,9 +164,36 @@ package body Setup is
       Land_Count : Natural := 0;
    begin
       G.Map := (others => (others => <>));
-      Add_Noise (Elev, 20, 0.45);
-      Add_Noise (Elev, 10, 0.35);
-      Add_Noise (Elev, 5, 0.20);
+      case Opt.Style is
+         when Continents =>
+            Add_Noise (Elev, 20, 0.45);
+            Add_Noise (Elev, 10, 0.35);
+            Add_Noise (Elev, 5, 0.20);
+         when Islands =>
+            Add_Noise (Elev, 10, 0.25);
+            Add_Noise (Elev, 5, 0.45);
+            Add_Noise (Elev, 4, 0.30);
+         when Pangaea =>
+            Add_Noise (Elev, 20, 0.30);
+            Add_Noise (Elev, 10, 0.30);
+            Add_Noise (Elev, 5, 0.20);
+            --  one big landmass around the middle of the map
+            for X in 0 .. Map_W - 1 loop
+               for Y in 0 .. Map_H - 1 loop
+                  declare
+                     DX : constant Float :=
+                       abs (Float (X) - Float (Map_W) / 2.0)
+                       / (Float (Map_W) / 2.0);
+                     DY : constant Float :=
+                       abs (Float (Y) - Float (Map_H) / 2.0)
+                       / (Float (Map_H) / 2.0);
+                  begin
+                     Elev (X, Y) := Elev (X, Y)
+                       + 0.55 * (1.0 - Float'Min (1.0, DX * DX + DY * DY));
+                  end;
+               end loop;
+            end loop;
+      end case;
       for X in 0 .. Map_W - 1 loop
          for Y in 0 .. Map_H - 1 loop
             if Y < 2 or else Y > Map_H - 3 then
@@ -176,7 +203,12 @@ package body Setup is
             end if;
          end loop;
       end loop;
-      T_Land := Threshold (Elev, All_M, 0.32);
+      T_Land := Threshold
+        (Elev, All_M,
+         (case Opt.Land is
+             when Sparse   => 0.24,
+             when Average  => 0.32,
+             when Abundant => 0.42));
       for X in 0 .. Map_W - 1 loop
          for Y in 0 .. Map_H - 1 loop
             Land (X, Y) := Elev (X, Y) > T_Land;
@@ -349,8 +381,20 @@ package body Setup is
       Difficulty : Natural;
       Seed       : Integer := 0)
    is
+   begin
+      New_Game ((Human_Civ  => Human_Civ,
+                 Num_AI     => Num_AI,
+                 Difficulty => Difficulty,
+                 Seed       => Seed,
+                 others     => <>));
+   end New_Game;
+
+   procedure New_Game (Opt : Game_Options) is
+      Human_Civ  : constant Positive := Opt.Human_Civ;
+      Difficulty : constant Natural := Opt.Difficulty;
+      Seed       : constant Integer := Opt.Seed;
       N_Players : constant Player_Index :=
-        Player_Index'Min (Max_Players, Num_AI + 1);
+        Player_Index'Min (Last_Civ_Player, Opt.Num_AI + 1);
       Starts_X, Starts_Y : array (Player_Index) of Integer :=
         (others => -1);
       Used_Civ : array (Civ_Index) of Boolean := (others => False);
@@ -364,6 +408,14 @@ package body Setup is
       end if;
       Rng.Reset (S);
       G.Seed := S;
+      case Opt.Size is
+         when Small  => Map_W := 60;  Map_H := 40;
+         when Normal => Map_W := 80;  Map_H := 50;
+         when Large  => Map_W := 100; Map_H := 62;
+      end case;
+      G.Width := Map_W;
+      G.Height := Map_H;
+      G.Barbarians := Opt.Barbarians;
       G.Units := (others => <>);
       G.Cities := (others => <>);
       G.Players := (others => <>);
@@ -376,8 +428,8 @@ package body Setup is
 
       --  generate until all players fit
       for Attempt in 1 .. 20 loop
-         Generate_Map;
-         Min_D := 16;
+         Generate_Map (Opt);
+         Min_D := Map_W / 5;
          Placed := True;
          Starts_X := (others => -1);
          loop
@@ -486,6 +538,20 @@ package body Setup is
             end if;
          end;
       end loop;
+      --  barbarians: always at war, know the whole map
+      declare
+         BR : Player_Rec renames G.Players (Barbarian);
+      begin
+         BR.Alive := G.Barbarians;
+         BR.Civ := Barbarian_Civ;
+         BR.Gov := Despotism;
+         BR.Relations := (others => War);
+         BR.Relations (Barbarian) := No_Contact;
+         BR.Explored := (others => (others => True));
+         for P in 1 .. Last_Civ_Player loop
+            G.Players (P).Relations (Barbarian) := War;
+         end loop;
+      end;
       for P in 1 .. N_Players loop
          if G.Players (P).Alive then
             Update_Visibility (P);

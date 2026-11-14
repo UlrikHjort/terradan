@@ -2,6 +2,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Numerics;
 with Glib; use Glib;
 with Cairo;
+with Gdk.Event;
 with Gtk.Box; use Gtk.Box;
 with Gtk.Button; use Gtk.Button;
 with Gtk.Combo_Box;
@@ -91,17 +92,45 @@ package body UI_Dialogs is
    ------------------------------------------------------------------
    --  New game
    ------------------------------------------------------------------
-   function New_Game_Dialog return New_Game_Options is
+   function New_Game_Dialog (Opt : out Setup.Game_Options) return Boolean
+   is
       D     : constant Gtk_Dialog := New_Dialog ("New Game");
       Box   : constant Gtk_Box := D.Get_Content_Area;
       Civs  : Gtk_Combo_Box_Text;
       Diff  : Gtk_Combo_Box_Text;
+      Size  : Gtk_Combo_Box_Text;
+      Land  : Gtk_Combo_Box_Text;
+      Style : Gtk_Combo_Box_Text;
+      Barb  : Gtk_Combo_Box_Text;
       Opp   : Gtk_Spin_Button;
       W     : Gtk_Widget;
       R     : Gtk_Response_Type;
-      Res   : New_Game_Options;
+      Ok    : Boolean := False;
       pragma Unreferenced (W);
+
+      function Combo (Label : String; A, B, C : String; Active : Gint)
+        return Gtk_Combo_Box_Text
+      is
+         Row : Gtk_Hbox;
+         Cmb : Gtk_Combo_Box_Text;
+         L   : constant Gtk_Label := Make_Label (Label);
+      begin
+         Gtk_New_Hbox (Row, False, 8);
+         L.Set_Size_Request (140, -1);
+         Row.Pack_Start (L, False, False, 0);
+         Gtk_New (Cmb);
+         Cmb.Append_Text (A);
+         Cmb.Append_Text (B);
+         if C /= "" then
+            Cmb.Append_Text (C);
+         end if;
+         Cmb.Set_Active (Active);
+         Row.Pack_Start (Cmb, True, True, 0);
+         Box.Pack_Start (Row, False, False, 2);
+         return Cmb;
+      end Combo;
    begin
+      Opt := (others => <>);
       Box.Pack_Start (Make_Label
         ("<big><b>A new civilization</b></big>" & NL
          & "Build cities, research technologies and conquer the world.",
@@ -124,20 +153,70 @@ package body UI_Dialogs is
       Diff.Append_Text ("Emperor (hard)");
       Diff.Set_Active (1);
       Box.Pack_Start (Diff, False, False, 2);
+      Box.Pack_Start (Make_Label ("<b>World</b>", Markup => True),
+                      False, False, 6);
+      Size  := Combo ("Map size:", "Small (60x40)", "Normal (80x50)",
+                      "Large (100x62)", 1);
+      Land  := Combo ("Land:", "Sparse", "Average", "Abundant", 1);
+      Style := Combo ("Shape:", "Continents", "Islands", "Pangaea", 0);
+      Barb  := Combo ("Barbarians:", "Off", "On", "", 1);
       W := D.Add_Button ("Quit", Gtk_Response_Cancel);
       W := D.Add_Button ("Start", Gtk_Response_OK);
       D.Set_Default_Response (Gtk_Response_OK);
       D.Show_All;
       R := D.Run;
       if R = Gtk_Response_OK then
-         Res.Ok := True;
-         Res.Civ := Integer (Civs.Get_Active) + 1;
-         Res.Opponents := Positive (Opp.Get_Value_As_Int);
-         Res.Difficulty := Natural (Diff.Get_Active);
+         Ok := True;
+         Opt.Human_Civ := Integer (Civs.Get_Active) + 1;
+         Opt.Num_AI := Positive (Opp.Get_Value_As_Int);
+         Opt.Difficulty := Natural (Diff.Get_Active);
+         Opt.Size := Setup.Map_Size'Val (Size.Get_Active);
+         Opt.Land := Setup.Land_Amount'Val (Land.Get_Active);
+         Opt.Style := Setup.Map_Style'Val (Style.Get_Active);
+         Opt.Barbarians := Barb.Get_Active = 1;
       end if;
       D.Destroy;
-      return Res;
+      return Ok;
    end New_Game_Dialog;
+
+   function Caravan_Dialog
+     (U : Unit_Id; C : City_Id; Can_Route, Can_Wonder : Boolean)
+      return Natural
+   is
+      D : constant Gtk_Dialog := New_Dialog ("Caravan");
+      W : Gtk_Widget;
+      R : Gtk_Response_Type;
+      pragma Unreferenced (W);
+   begin
+      D.Get_Content_Area.Pack_Start (Make_Label
+        ("Your caravan from " & City_Name (G.Units (U).Home)
+         & " has arrived in " & City_Name (C) & "."
+         & (if Can_Route then
+              NL & NL & "A trade route would bring"
+              & Integer'Image (Route_Bonus (U, C))
+              & " gold and bulbs now, and +"
+              & Img (Route_Trade (G.Units (U).Home, C))
+              & " trade every turn in " & City_Name (G.Units (U).Home) & "."
+            else "")
+         & (if Can_Wonder then
+              NL & NL & "It can add " & Img (Rules.Unit_Table (Caravan).Cost)
+              & " shields to " & Prod_Name (G.Cities (C).Prod) & "."
+            else "")), False, False, 6);
+      if Can_Route then
+         W := D.Add_Button ("Establish trade route", 1);
+      end if;
+      if Can_Wonder then
+         W := D.Add_Button ("Help build wonder", 2);
+      end if;
+      W := D.Add_Button ("Keep moving", Gtk_Response_Cancel);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+      if R = 1 or else R = 2 then
+         return Natural (R);
+      end if;
+      return 0;
+   end Caravan_Dialog;
 
    ------------------------------------------------------------------
    --  City screen
@@ -168,6 +247,25 @@ package body UI_Dialogs is
       end if;
    end Turns_Text;
 
+   function Routes_Text return String is
+      CR : City_Rec renames G.Cities (Cur_City);
+      T  : Unbounded_String;
+   begin
+      for R of CR.Routes loop
+         if R /= No_City and then G.Cities (R).Alive then
+            if Length (T) > 0 then
+               Append (T, ", ");
+            end if;
+            Append (T, City_Name (R) & " +"
+                    & Img (Route_Trade (Cur_City, R)));
+         end if;
+      end loop;
+      if Length (T) = 0 then
+         return "";
+      end if;
+      return "<b>Trade routes:</b> " & To_String (T) & NL;
+   end Routes_Text;
+
    procedure Refresh_City is
       C  : constant City_Id := Cur_City;
       CR : City_Rec renames G.Cities (C);
@@ -197,8 +295,13 @@ package body UI_Dialogs is
          & Img (S.Content) & ", unhappy " & Img (S.Unhappy)
          & ", entertainers " & Img (S.Entertainers) & NL
          & (if S.Disorder then
-              "<span foreground='red'><b>CIVIL DISORDER!</b></span>"
-            else ""));
+              "<span foreground='red'><b>CIVIL DISORDER!</b></span>" & NL
+            else "")
+         & Routes_Text
+         & "<small>" & (if CR.Manual then "Tiles chosen by hand. "
+                        else "Tiles chosen automatically. ")
+         & "Click a tile to work it or free it; click the city"
+         & " centre for automatic.</small>");
       Prod_Label.Set_Markup
         ("<b>Producing:</b> " & Prod_Name (CR.Prod) & "   "
          & Img (CR.Shields) & "/" & Img (Cost) & " shields, "
@@ -323,6 +426,27 @@ package body UI_Dialogs is
       return True;
    end City_Map_Draw;
 
+   function City_Map_Click
+     (Self : access Gtk_Widget_Record'Class;
+      Event : Gdk.Event.Gdk_Event_Button) return Boolean
+   is
+      pragma Unreferenced (Self);
+      DX : constant Integer := Integer (Gdouble'Floor (Event.X)) / City_Ts - 2;
+      DY : constant Integer := Integer (Gdouble'Floor (Event.Y)) / City_Ts - 2;
+   begin
+      if Cur_City = No_City then
+         return True;
+      end if;
+      for I in 1 .. Num_Radius loop
+         if City_Offsets (I).DX = DX and then City_Offsets (I).DY = DY then
+            Toggle_Tile (Cur_City, I);
+            Refresh_City;
+            exit;
+         end if;
+      end loop;
+      return True;
+   end City_Map_Click;
+
    procedure Prod_Changed
      (Self : access Gtk.Combo_Box.Gtk_Combo_Box_Record'Class)
    is
@@ -389,6 +513,8 @@ package body UI_Dialogs is
       Gtk_New (City_Map);
       City_Map.Set_Size_Request (5 * City_Ts, 5 * City_Ts);
       City_Map.On_Draw (City_Map_Draw'Access);
+      City_Map.Add_Events (Gdk.Event.Button_Press_Mask);
+      City_Map.On_Button_Press_Event (City_Map_Click'Access);
       Gtk_New (Frame);
       Frame.Add (City_Map);
       Top.Pack_Start (Frame, False, False, 0);
@@ -677,7 +803,9 @@ package body UI_Dialogs is
          end if;
          Clamp_Rates (P);
          for C in City_Index loop
-            if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+            if G.Cities (C).Alive and then G.Cities (C).Owner = P
+              and then not G.Cities (C).Manual
+            then
                Assign_Workers (C);
             end if;
          end loop;
@@ -1000,7 +1128,8 @@ package body UI_Dialogs is
          & "  X  explore             S  sentry" & NL
          & "  Space  skip this turn  W  wait (next unit)" & NL
          & "  U  wake units on ship  L  load onto ship in city" & NL
-         & "  Shift+D  disband       C  centre map on unit" & NL & NL
+         & "  Shift+D  disband       C  centre map on unit" & NL
+         & "  E  caravan in a city: trade route / help wonder" & NL & NL
          & "<b>Other</b>" & NL
          & "  Enter  end turn        N  next unit" & NL
          & "  + / -  zoom            T  tax rates" & NL
@@ -1011,7 +1140,15 @@ package body UI_Dialogs is
          & "  research Monarchy early.  Keep a defender in every city." & NL
          & "  Hills and rivers make great city sites.  Fortified units "
          & "on hills" & NL
-         & "  are very hard to dislodge.  Walls triple defence.",
+         & "  are very hard to dislodge.  Walls triple defence." & NL
+         & "  Caravans sent 9+ tiles away open trade routes that pay every"
+         & " turn." & NL
+         & "  In the city screen, click tiles to choose where citizens work."
+         & NL
+         & "  Win by conquest, or be first to build the Space Colony"
+         & " (Space Flight)." & NL
+         & "  Barbarians raid from the sea and the wilds: keep defenders"
+         & " home!",
          Markup => True), False, False, 4);
       Add_Close (D);
       D.Show_All;

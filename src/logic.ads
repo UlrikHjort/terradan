@@ -9,6 +9,13 @@ package Logic is
    --  Callbacks so the rules can talk to the human through the UI.
    ------------------------------------------------------------------
    type Ask_Func is access function (Question : String) return Boolean;
+
+   --  Human caravan arriving at a city: 0 = keep moving, 1 = establish a
+   --  trade route, 2 = help build a wonder.
+   type Caravan_Func is access function
+     (U : Unit_Id; C : City_Id; Can_Route, Can_Wonder : Boolean)
+      return Natural;
+   Caravan_Choice : Caravan_Func := null;
    type Notify_Proc is access procedure (Text : String);
    Ask_Human    : Ask_Func := null;
    Notify_Human : Notify_Proc := null;   --  important popups
@@ -31,7 +38,11 @@ package Logic is
    function Tile_Yield
      (X, Y : Integer; P : Player_Id; C : City_Id) return Yield;
    function Compute (C : City_Id) return City_Stats;
-   procedure Assign_Workers (C : City_Id);
+   procedure Assign_Workers (C : City_Id);   --  automatic; clears Manual
+   function Tile_Available (C : City_Id; I : Positive) return Boolean;
+   --  Player clicks tile I of city C: toggle worker / entertainer.
+   --  Clicking the centre (I = 1) returns the city to automatic.
+   procedure Toggle_Tile (C : City_Id; I : Positive);
    function Food_Box (Size : Natural) return Natural;
    function Max_Size (C : City_Id) return Natural;
    function Content_Base (P : Player_Index) return Integer;
@@ -67,7 +78,7 @@ package Logic is
    ------------------------------------------------------------------
    type Move_Result is
      (Moved, Attacked_Won, Attacked_Lost, Captured, Blocked, No_Moves,
-      Need_War, Zoc_Blocked, Bad_Terrain);
+      Need_War, Zoc_Blocked, Bad_Terrain, Trade_Done);
 
    function Move (U : Unit_Id; NX, NY : Integer) return Move_Result;
    function Attack_Value (A : Unit_Id) return Float;
@@ -85,6 +96,18 @@ package Logic is
    function Can_Work (U : Unit_Id; O : Work_Order) return Boolean;
    procedure Start_Work (U : Unit_Id; O : Work_Order);
    procedure Fortify (U : Unit_Id);
+
+   --  Caravans and trade routes
+   function Base_Trade (C : City_Id) return Integer;
+   function Route_Trade (C, Partner : City_Id) return Integer;
+   function Route_Count (C : City_Id) return Natural;
+   function Can_Trade_Route (U : Unit_Id; T : City_Id) return Boolean;
+   function Route_Bonus (U : Unit_Id; T : City_Id) return Integer;
+   procedure Establish_Route (U : Unit_Id; T : City_Id);
+   function Can_Help_Wonder (U : Unit_Id; T : City_Id) return Boolean;
+   procedure Help_Wonder (U : Unit_Id; T : City_Id);
+   --  Offer the human the caravan choices for city T; True if consumed.
+   function Caravan_Arrives (U : Unit_Id; T : City_Id) return Boolean;
    procedure Disband (U : Unit_Id);
 
    --  Move along a path towards (Tx, Ty) while moves remain.

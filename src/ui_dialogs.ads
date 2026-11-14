@@ -3,6 +3,7 @@
 
 with Gtk.Window;
 with Civ_Types; use Civ_Types;
+with Setup;
 
 package UI_Dialogs is
 
@@ -15,13 +16,13 @@ package UI_Dialogs is
    procedure Info (Text : String);
    function Ask (Text : String) return Boolean;
 
-   type New_Game_Options is record
-      Ok         : Boolean := False;
-      Civ        : Positive := 1;
-      Opponents  : Positive := 4;
-      Difficulty : Natural := 1;
-   end record;
-   function New_Game_Dialog return New_Game_Options;
+   --  Returns False if the player chose to quit.
+   function New_Game_Dialog (Opt : out Setup.Game_Options) return Boolean;
+
+   --  Caravan arrives in a city: 0 keep moving, 1 trade route, 2 wonder.
+   function Caravan_Dialog
+     (U : Unit_Id; C : City_Id; Can_Route, Can_Wonder : Boolean)
+      return Natural;
 
    --  Set by the city screen's "Activate units" button.
    Activated_City : City_Id := No_City;
