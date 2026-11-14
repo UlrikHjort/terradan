@@ -1025,7 +1025,7 @@ package body Logic is
    ------------------------------------------------------------------
    function Tech_Cost (P : Player_Index) return Positive is
       N    : constant Natural := Known_Count (P);
-      Base : Integer := 16 + 10 * N;
+      Base : Integer := 16 + 10 * N + N * N / 4;
    begin
       if G.Players (P).Is_Human then
          case G.Difficulty is
@@ -1355,6 +1355,7 @@ package body Logic is
          Check_Player (Old);
          return;
       end if;
+      Change_Attitude (Old, P, -30);
       Loot := G.Players (Old).Gold * CR.Size
         / Integer'Max (1, Total_Citizens (Old));
       G.Players (Old).Gold := G.Players (Old).Gold - Loot;
@@ -1812,7 +1813,8 @@ package body Logic is
         and then G.Cities (T).Alive
         and then G.Cities (T).Owner = G.Units (U).Owner
         and then not G.Cities (T).Prod.Is_Unit
-        and then G.Cities (T).Prod.Building in Wonder_Kind;
+        and then G.Cities (T).Prod.Building in Wonder_Kind
+        and then G.Cities (T).Prod.Building /= Space_Colony;
    end Can_Help_Wonder;
 
    procedure Help_Wonder (U : Unit_Id; T : City_Id) is
@@ -2488,6 +2490,34 @@ package body Logic is
 
       for Q in Player_Index loop
          PR.Relation_Age (Q) := PR.Relation_Age (Q) + 1;
+         if PR.Relations (Q) = Ceasefire and then PR.Relation_Age (Q) >= 16
+           and then Q > P
+         then
+            PR.Relations (Q) := War;
+            G.Players (Q).Relations (P) := War;
+            PR.Relation_Age (Q) := 0;
+            G.Players (Q).Relation_Age (P) := 0;
+            if P = Human or else Q = Human then
+               Notify ("The ceasefire between the " & Civ_Name (P)
+                       & " and the " & Civ_Name (Q)
+                       & " has expired. You are at war again!");
+            end if;
+         end if;
+         --  long peace slowly builds trust; war slowly erodes it
+         if G.Turn mod 5 = 0 and then Q /= P then
+            case PR.Relations (Q) is
+               when Peace =>
+                  if PR.Attitude (Q) < 40 then
+                     Change_Attitude (P, Q, 1);
+                  end if;
+               when War =>
+                  if PR.Attitude (Q) > -40 then
+                     Change_Attitude (P, Q, -1);
+                  end if;
+               when others =>
+                  null;
+            end case;
+         end if;
       end loop;
       Update_Visibility (P);
    end Begin_Turn;
@@ -2495,10 +2525,29 @@ package body Logic is
    ------------------------------------------------------------------
    --  Diplomacy and score
    ------------------------------------------------------------------
+   procedure Change_Attitude (P, Q : Player_Index; Delta_V : Integer) is
+      A : Integer renames G.Players (P).Attitude (Q);
+   begin
+      if P /= Q then
+         A := Integer'Max (-100, Integer'Min (100, A + Delta_V));
+      end if;
+   end Change_Attitude;
+
    procedure Declare_War (P, Q : Player_Index) is
+      Broken : constant Boolean :=
+        G.Players (P).Relations (Q) in Peace | Ceasefire;
    begin
       if P = Q then
          return;
+      end if;
+      if Broken and then Q /= Barbarian then
+         --  the victim is furious, everyone else trusts P less
+         Change_Attitude (Q, P, -50);
+         for O in 1 .. Last_Civ_Player loop
+            if O /= P and then O /= Q then
+               Change_Attitude (O, P, -15);
+            end if;
+         end loop;
       end if;
       G.Players (P).Relations (Q) := War;
       G.Players (Q).Relations (P) := War;
@@ -2517,11 +2566,30 @@ package body Logic is
       end if;
    end Declare_War;
 
+   procedure Make_Ceasefire (P, Q : Player_Index) is
+   begin
+      if P = Q then
+         return;
+      end if;
+      G.Players (P).Relations (Q) := Ceasefire;
+      G.Players (Q).Relations (P) := Ceasefire;
+      G.Players (P).Relation_Age (Q) := 0;
+      G.Players (Q).Relation_Age (P) := 0;
+      Change_Attitude (P, Q, 5);
+      Change_Attitude (Q, P, 5);
+      if P = Human or else Q = Human then
+         Message (Human, "Ceasefire agreed between the " & Civ_Name (P)
+                  & " and the " & Civ_Name (Q) & " (16 turns).");
+      end if;
+   end Make_Ceasefire;
+
    procedure Make_Peace (P, Q : Player_Index) is
    begin
       if P = Q then
          return;
       end if;
+      Change_Attitude (P, Q, 10);
+      Change_Attitude (Q, P, 10);
       G.Players (P).Relations (Q) := Peace;
       G.Players (Q).Relations (P) := Peace;
       G.Players (P).Relation_Age (Q) := 0;

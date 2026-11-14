@@ -770,8 +770,13 @@ package body UI is
          declare
             Q : constant Player_Id := Tile_Owner (NX, NY);
          begin
-            if UI_Dialogs.Ask ("You are at peace with the " & Civ_Name (Q)
-                               & ". Declare war?")
+            if UI_Dialogs.Ask
+              ("You have a "
+               & (if G.Players (Human).Relations (Q) = Ceasefire
+                  then "ceasefire" else "peace treaty")
+               & " with the " & Civ_Name (Q)
+               & ". Break it and declare war? Every civilization will trust"
+               & " you less.")
             then
                Declare_War (Human, Q);
                R := Move (U, NX, NY);

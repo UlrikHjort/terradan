@@ -210,6 +210,25 @@ begin
          end loop;
       end loop;
       Put_Line ("wars:" & Natural'Image (War_Count / 2));
+      for P in 1 .. G.Num_Players loop
+         declare
+            Line : String (1 .. 80) := (others => ' ');
+            Pos  : Positive := 1;
+         begin
+            for Q in 1 .. G.Num_Players loop
+               declare
+                  T : constant String :=
+                    (case G.Players (P).Relations (Q) is
+                       when War => "W", when Peace => "P", when Ceasefire => "C",
+                       when No_Contact => "-") & Integer'Image (G.Players (P).Attitude (Q));
+               begin
+                  Line (Pos .. Pos + T'Length - 1) := T;
+                  Pos := Pos + 9;
+               end;
+            end loop;
+            Put_Line ("   rel " & Line);
+         end;
+      end loop;
    end;
    for M in reverse 1 .. Natural'Min (40, Message_Count) loop
       Put_Line (Get_Message (M));

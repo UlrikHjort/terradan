@@ -964,6 +964,260 @@ package body UI_Dialogs is
       Dip_Dialog.Response (Gtk_Response_OK);
    end Dip_Clicked;
 
+   --  One round of talks per civilization per turn.
+   Talked_Turn : array (Player_Index) of Integer := (others => -1);
+
+   function Rel_Text (R : Relation_Kind) return String is
+   begin
+      case R is
+         when War        => return "<span foreground='red'>AT WAR</span>";
+         when Ceasefire  => return "<span foreground='orange'>ceasefire</span>";
+         when Peace      => return "at peace";
+         when No_Contact => return "no contact";
+      end case;
+   end Rel_Text;
+
+   --  Pick one item from a list; returns 0 if cancelled.
+   type Label_List is array (Positive range <>) of Unbounded_String;
+
+   function Pick (Title, Text : String; Items : Label_List) return Natural is
+      D   : constant Gtk_Dialog := New_Dialog (Title);
+      Cmb : Gtk_Combo_Box_Text;
+      W   : Gtk_Widget;
+      R   : Gtk_Response_Type;
+      Res : Natural := 0;
+      pragma Unreferenced (W);
+   begin
+      D.Get_Content_Area.Pack_Start (Make_Label (Text), False, False, 4);
+      Gtk_New (Cmb);
+      for I in Items'Range loop
+         Cmb.Append_Text (To_String (Items (I)));
+      end loop;
+      Cmb.Set_Active (0);
+      D.Get_Content_Area.Pack_Start (Cmb, False, False, 4);
+      W := D.Add_Button ("Cancel", Gtk_Response_Cancel);
+      W := D.Add_Button ("OK", Gtk_Response_OK);
+      D.Show_All;
+      R := D.Run;
+      if R = Gtk_Response_OK and then Cmb.Get_Active >= 0 then
+         Res := Natural (Cmb.Get_Active) + 1;
+      end if;
+      D.Destroy;
+      return Res;
+   end Pick;
+
+   function Techs_For (From, To : Player_Index; Giver_Must_Know : Boolean)
+     return Label_List
+   is
+      L : Label_List (1 .. 64);
+      N : Natural := 0;
+   begin
+      for T in Real_Tech loop
+         if (not Giver_Must_Know or else Has_Tech (From, T))
+           and then Has_Tech (From, T) and then Can_Research (To, T)
+         then
+            N := N + 1;
+            L (N) := To_Unbounded_String (Img (Tech_Table (T).Name));
+         end if;
+      end loop;
+      return L (1 .. N);
+   end Techs_For;
+
+   function Tech_Named (S : Unbounded_String) return Tech_Kind is
+   begin
+      for T in Real_Tech loop
+         if Img (Tech_Table (T).Name) = To_String (S) then
+            return T;
+         end if;
+      end loop;
+      return No_Tech;
+   end Tech_Named;
+
+   procedure Talk (Q : Player_Index) is
+      Rel : constant Relation_Kind := G.Players (Human).Relations (Q);
+      D   : constant Gtk_Dialog := New_Dialog ("Talks with the " & Civ_Name (Q));
+      W   : Gtk_Widget;
+      R   : Gtk_Response_Type;
+      pragma Unreferenced (W);
+      Resp_War    : constant Gtk_Response_Type := 1;
+      Resp_Cease  : constant Gtk_Response_Type := 2;
+      Resp_Peace  : constant Gtk_Response_Type := 3;
+      Resp_Trade  : constant Gtk_Response_Type := 4;
+      Resp_Gift   : constant Gtk_Response_Type := 5;
+      Resp_Demand : constant Gtk_Response_Type := 6;
+      Busy : constant Boolean := Talked_Turn (Q) = G.Turn;
+   begin
+      D.Get_Content_Area.Pack_Start (Make_Label
+        ("<big><b>" & Civ_Name (Q) & "</b></big>  ("
+         & Img (Gov_Table (G.Players (Q).Gov).Name) & ")" & NL
+         & "Relations: " & Rel_Text (Rel)
+         & (if Rel = Ceasefire then " ("
+              & Img (16 - Natural'Min (16, G.Players (Q).Relation_Age (Human)))
+              & " turns left)" else "") & NL
+         & "Their attitude towards you: <b>" & AI.Attitude_Word (Q, Human)
+         & "</b>" & NL
+         & "Cities " & Img (City_Count (Q)) & ", military " & Img (Strength (Q))
+         & " (yours " & Img (Strength (Human)) & "), techs "
+         & Img (Known_Count (Q)) & " (yours " & Img (Known_Count (Human))
+         & "), gold " & Img (G.Players (Q).Gold) & NL
+         & (if Busy then NL & "<i>They have nothing more to discuss this "
+              & "turn.</i>" else ""), Markup => True), False, False, 6);
+      if not Busy then
+         if Rel in Peace | Ceasefire then
+            W := D.Add_Button ("Declare war", Resp_War);
+            W := D.Add_Button ("Exchange technology", Resp_Trade);
+            W := D.Add_Button ("Demand tribute", Resp_Demand);
+         end if;
+         if Rel = War then
+            W := D.Add_Button ("Propose ceasefire", Resp_Cease);
+         end if;
+         if Rel in War | Ceasefire then
+            W := D.Add_Button ("Propose peace", Resp_Peace);
+         end if;
+         if Rel /= War then
+            W := D.Add_Button ("Give a gift", Resp_Gift);
+         end if;
+      end if;
+      Add_Close (D);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+
+      if R in Resp_Cease | Resp_Peace | Resp_Trade | Resp_Demand then
+         Talked_Turn (Q) := G.Turn;
+      end if;
+
+      if R = Resp_War then
+         if Ask ("Really declare war on the " & Civ_Name (Q) & "?"
+                 & (if Rel in Peace | Ceasefire then
+                      " Breaking a treaty will anger every civilization."
+                    else ""))
+         then
+            Declare_War (Human, Q);
+         end if;
+      elsif R = Resp_Cease then
+         if AI.Accepts_Ceasefire (Q, Human) then
+            Make_Ceasefire (Human, Q);
+            Info ("The " & Civ_Name (Q) & " agree to a ceasefire for 16 turns."
+                  & " Use the time to make a lasting peace.");
+         else
+            Info ("The " & Civ_Name (Q) & " refuse. They will fight on.");
+         end if;
+      elsif R = Resp_Peace then
+         if AI.Accepts_Peace (Q, Human) then
+            Make_Peace (Human, Q);
+            Info ("The " & Civ_Name (Q) & " accept your offer of peace.");
+         else
+            Info ("The " & Civ_Name (Q) & " laugh at your proposal.");
+         end if;
+      elsif R = Resp_Trade then
+         declare
+            Give : constant Label_List := Techs_For (Human, Q, True);
+            Get  : constant Label_List := Techs_For (Q, Human, True);
+            GI, TI : Natural;
+         begin
+            if Give'Length = 0 or else Get'Length = 0 then
+               Info ((if Get'Length = 0 then "They know nothing you could "
+                      & "learn right now." else "You know nothing they could "
+                      & "learn right now."));
+               return;
+            end if;
+            TI := Pick ("Exchange technology", "What do you want to learn?",
+                        Get);
+            if TI = 0 then
+               return;
+            end if;
+            GI := Pick ("Exchange technology", "What will you teach them in "
+                        & "return for " & To_String (Get (TI)) & "?", Give);
+            if GI = 0 then
+               return;
+            end if;
+            if AI.Accepts_Trade (Q, Human, Give => Tech_Named (Get (TI)),
+                                 Get => Tech_Named (Give (GI)))
+            then
+               AI.Transfer_Tech (Q, Human, Tech_Named (Get (TI)));
+               AI.Transfer_Tech (Human, Q, Tech_Named (Give (GI)));
+               Change_Attitude (Q, Human, 4);
+               Info ("Agreed! You learn " & To_String (Get (TI)) & ".");
+            else
+               Info ("The " & Civ_Name (Q) & " decline: they do not think "
+                     & To_String (Give (GI)) & " is worth "
+                     & To_String (Get (TI)) & " (attitude: "
+                     & AI.Attitude_Word (Q, Human) & ").");
+            end if;
+         end;
+      elsif R = Resp_Gift then
+         declare
+            Techs : constant Label_List := Techs_For (Human, Q, True);
+            Items : Label_List (1 .. 3 + Techs'Length);
+            N     : Natural := 0;
+            Gold  : constant Integer := G.Players (Human).Gold;
+            Choice : Natural;
+            Amounts : constant array (1 .. 3) of Natural := (25, 50, 100);
+            Amount_Of : array (1 .. 3) of Natural := (others => 0);
+         begin
+            for I in Amounts'Range loop
+               if Amounts (I) <= Gold then
+                  N := N + 1;
+                  Items (N) := To_Unbounded_String
+                    (Img (Amounts (I)) & " gold");
+                  Amount_Of (N) := Amounts (I);
+               end if;
+            end loop;
+            for T of Techs loop
+               N := N + 1;
+               Items (N) := T;
+            end loop;
+            if N = 0 then
+               Info ("You have nothing to give.");
+               return;
+            end if;
+            Choice := Pick ("Gift", "What will you give the "
+                            & Civ_Name (Q) & "?", Items (1 .. N));
+            if Choice = 0 then
+               return;
+            end if;
+            if Choice <= 3 and then Amount_Of (Choice) > 0 then
+               AI.Receive_Gift (Q, Human, Amount_Of (Choice), No_Tech);
+            else
+               AI.Receive_Gift (Q, Human, 0, Tech_Named (Items (Choice)));
+            end if;
+            Info ("The " & Civ_Name (Q) & " accept your gift. They are now "
+                  & AI.Attitude_Word (Q, Human) & ".");
+         end;
+      elsif R = Resp_Demand then
+         declare
+            Techs : constant Label_List := Techs_For (Q, Human, True);
+            Items : Label_List (1 .. 3 + Techs'Length);
+            Choice : Natural;
+         begin
+            Items (1) := To_Unbounded_String ("50 gold");
+            Items (2) := To_Unbounded_String ("100 gold");
+            Items (3) := To_Unbounded_String ("200 gold");
+            for I in Techs'Range loop
+               Items (3 + I - Techs'First + 1) := Techs (I);
+            end loop;
+            Choice := Pick ("Demand tribute", "What do you demand from the "
+                            & Civ_Name (Q) & "? (They pay only if they fear"
+                            & " you; refusing makes them angry.)", Items);
+            if Choice = 0 then
+               return;
+            end if;
+            if AI.Pays_Tribute
+              (Q, Human,
+               (case Choice is when 1 => 50, when 2 => 100, when 3 => 200,
+                               when others => 0),
+               (if Choice > 3 then Tech_Named (Items (Choice)) else No_Tech))
+            then
+               Info ("The " & Civ_Name (Q) & " grudgingly pay the tribute.");
+            else
+               Info ("The " & Civ_Name (Q) & " refuse your demand. They are "
+                     & "now " & AI.Attitude_Word (Q, Human) & ".");
+            end if;
+         end;
+      end if;
+   end Talk;
+
    procedure Diplomacy_Dialog is
       Box : Gtk_Box;
       Row : Gtk_Hbox;
@@ -989,9 +1243,7 @@ package body UI_Dialogs is
                L   : constant Gtk_Label := Make_Label
                  ("<b>" & Civ_Name (Q) & "</b> ("
                   & Img (Gov_Table (G.Players (Q).Gov).Name) & ")  "
-                  & (if Rel = War then
-                       "<span foreground='red'>AT WAR</span>"
-                     else "at peace")
+                  & Rel_Text (Rel)
                   & "  - " & AI.Attitude (Q) & ", "
                   & Img (City_Count (Q)) & " cities, military "
                   & Img (Strength (Q)) & " (yours "
@@ -999,11 +1251,7 @@ package body UI_Dialogs is
             begin
                L.Set_Size_Request (460, -1);
                Row.Pack_Start (L, True, True, 0);
-               if Rel = War then
-                  Gtk_New (Dip_Buttons (Q), "Propose peace");
-               else
-                  Gtk_New (Dip_Buttons (Q), "Declare war");
-               end if;
+               Gtk_New (Dip_Buttons (Q), "Talk...");
                Dip_Buttons (Q).On_Clicked (Dip_Clicked'Access);
                Row.Pack_Start (Dip_Buttons (Q), False, False, 0);
             end;
@@ -1020,22 +1268,7 @@ package body UI_Dialogs is
       Dip_Dialog.Destroy;
       Dip_Buttons := (others => null);
       if Dip_Choice /= No_Player then
-         declare
-            Q : constant Player_Index := Dip_Choice;
-         begin
-            if G.Players (Human).Relations (Q) = War then
-               if AI.Accepts_Peace (Q, Human) then
-                  Make_Peace (Human, Q);
-                  Info ("The " & Civ_Name (Q) & " accept your offer of peace.");
-               else
-                  G.Players (Q).Relation_Age (Human) :=
-                    Natural'Min (G.Players (Q).Relation_Age (Human), 4);
-                  Info ("The " & Civ_Name (Q) & " laugh at your proposal.");
-               end if;
-            elsif Ask ("Really declare war on the " & Civ_Name (Q) & "?") then
-               Declare_War (Human, Q);
-            end if;
-         end;
+         Talk (Dip_Choice);
       end if;
       Changed;
    end Diplomacy_Dialog;

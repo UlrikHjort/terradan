@@ -405,73 +405,285 @@ package body AI is
       return False;
    end Close_To;
 
-   function Accepts_Peace (P, Q : Player_Index) return Boolean is
-      SP : constant Natural := Strength (P);
-      SQ : constant Natural := Strength (Q);
+   function Attitude_Word (P, Q : Player_Index) return String is
+      A : constant Integer := G.Players (P).Attitude (Q);
    begin
-      if G.Players (P).Relation_Age (Q) < 8 then
-         return False;
+      if A >= 60 then
+         return "worshipful";
+      elsif A >= 25 then
+         return "friendly";
+      elsif A >= 8 then
+         return "cordial";
+      elsif A > -10 then
+         return "neutral";
+      elsif A > -30 then
+         return "wary";
+      elsif A > -60 then
+         return "hostile";
+      else
+         return "furious";
       end if;
-      if SP * 10 <= SQ * 12 then
-         return True;
-      end if;
-      return Rng.Chance (15);
-   end Accepts_Peace;
+   end Attitude_Word;
 
    function Attitude (P : Player_Index) return String is
-      SP : constant Natural := Strength (P);
-      SH : constant Natural := Strength (Human);
    begin
-      if G.Players (P).Relations (Human) = War then
-         return "hostile";
-      elsif SP > SH * 3 / 2 and then G.Players (P).Aggression >= 1 then
-         return "arrogant";
-      elsif G.Players (P).Aggression = 0 then
-         return "friendly";
-      else
-         return "wary";
-      end if;
+      return Attitude_Word (P, Human);
    end Attitude;
+
+   function Losing (P, Q : Player_Index) return Boolean is
+   begin
+      return Strength (P) * 10 < Strength (Q) * 8;
+   end Losing;
+
+   function Accepts_Peace (P, Q : Player_Index) return Boolean is
+      A : constant Integer := G.Players (P).Attitude (Q);
+   begin
+      if G.Players (P).Relations (Q) = War
+        and then G.Players (P).Relation_Age (Q) < 8
+      then
+         return False;
+      end if;
+      if A < -50 then
+         return False;
+      end if;
+      return Losing (P, Q) or else A >= 0
+        or else (G.Players (P).Relations (Q) = Ceasefire and then A > -25)
+        or else Rng.Chance (15);
+   end Accepts_Peace;
+
+   function Accepts_Ceasefire (P, Q : Player_Index) return Boolean is
+      A : constant Integer := G.Players (P).Attitude (Q);
+   begin
+      if G.Players (P).Relation_Age (Q) < 4 or else A < -75 then
+         return False;
+      end if;
+      return Losing (P, Q) or else A > -30 or else Rng.Chance (30);
+   end Accepts_Ceasefire;
+
+   function Accepts_Trade (P, Q : Player_Index; Give, Get : Tech_Kind)
+     return Boolean
+   is
+      A : constant Integer := G.Players (P).Attitude (Q);
+   begin
+      if At_War (P, Q) or else A < -20
+        or else not Has_Tech (P, Give) or else Has_Tech (P, Get)
+        or else not Has_Tech (Q, Get) or else Has_Tech (Q, Give)
+      then
+         return False;
+      end if;
+      --  wary of arming a much stronger neighbour
+      return Tech_Weight (P, Get) + A / 5 + 4
+        >= Tech_Weight (Q, Give)
+           + (if Strength (Q) > 2 * Strength (P) then 8 else 0);
+   end Accepts_Trade;
+
+   procedure Transfer_Tech (From, To : Player_Index; T : Tech_Kind) is
+      pragma Unreferenced (From);
+   begin
+      if T /= No_Tech and then not Has_Tech (To, T) then
+         Gain_Tech (To, T);
+      end if;
+   end Transfer_Tech;
+
+   function Pays_Tribute (P, Q : Player_Index; Gold : Natural;
+                          Tech : Tech_Kind) return Boolean
+   is
+      Pays : Boolean;
+   begin
+      if At_War (P, Q) then
+         return False;
+      end if;
+      if Tech /= No_Tech then
+         if not Has_Tech (P, Tech) or else Has_Tech (Q, Tech) then
+            return False;
+         end if;
+      elsif Gold > G.Players (P).Gold then
+         return False;
+      end if;
+      Pays := Strength (Q) >= 2 * Strength (P) + 4
+        and then Close_To (P, Q, 16) and then Rng.Chance (75);
+      if Pays then
+         if Tech /= No_Tech then
+            Transfer_Tech (P, Q, Tech);
+         else
+            G.Players (P).Gold := G.Players (P).Gold - Gold;
+            G.Players (Q).Gold := G.Players (Q).Gold + Gold;
+         end if;
+         Change_Attitude (P, Q, -10);
+      else
+         Change_Attitude (P, Q, -12);
+      end if;
+      return Pays;
+   end Pays_Tribute;
+
+   procedure Receive_Gift (P, From : Player_Index; Gold : Natural;
+                           Tech : Tech_Kind) is
+   begin
+      if Tech /= No_Tech and then not Has_Tech (P, Tech)
+        and then Has_Tech (From, Tech)
+      then
+         Transfer_Tech (From, P, Tech);
+         Change_Attitude (P, From, 8 + Tech_Weight (P, Tech) / 4);
+      end if;
+      if Gold > 0 and then Gold <= G.Players (From).Gold then
+         G.Players (From).Gold := G.Players (From).Gold - Gold;
+         G.Players (P).Gold := G.Players (P).Gold + Gold;
+         Change_Attitude (P, From, Natural'Min (25, 2 + Gold / 8));
+      end if;
+   end Receive_Gift;
+
+   --  A technology From knows that To could research right now.
+   function Tradeable (From, To : Player_Index) return Tech_Kind is
+      Best   : Tech_Kind := No_Tech;
+      Best_V : Integer := Integer'First;
+   begin
+      for T in Real_Tech loop
+         if Has_Tech (From, T) and then Can_Research (To, T)
+           and then Tech_Weight (To, T) > Best_V
+         then
+            Best_V := Tech_Weight (To, T);
+            Best := T;
+         end if;
+      end loop;
+      return Best;
+   end Tradeable;
 
    procedure Diplomacy (P : Player_Index) is
       PR : Player_Rec renames G.Players (P);
    begin
       for Q in Player_Index loop
-         if Q /= P and then Q /= Barbarian and then Is_Alive (Q) then
-            case PR.Relations (Q) is
-               when Peace =>
-                  if PR.Relation_Age (Q) > 20
-                    and then Strength (P) * 10 > Strength (Q) * 14
-                    and then Close_To (P, Q, 14)
-                    and then Rng.Chance (2 + 2 * PR.Aggression
-                                         + (if Q = Human
-                                            then G.Difficulty else 0))
-                  then
-                     Declare_War (P, Q);
-                  end if;
-               when War =>
-                  if PR.Relation_Age (Q) > 12
-                    and then (Strength (P) * 10 < Strength (Q) * 8
-                              or else Rng.Chance (4))
-                  then
-                     if Q = Human then
-                        if Ask_Human /= null
-                          and then Ask_Human
-                            ("The " & Civ_Name (P)
-                             & " propose a peace treaty. Accept?")
-                        then
-                           Make_Peace (P, Q);
-                        else
-                           PR.Relation_Age (Q) := 0;
-                           G.Players (Q).Relation_Age (P) := 0;
-                        end if;
-                     elsif Accepts_Peace (P => Q, Q => P) then
-                        Make_Peace (P, Q);
+         if Q /= P and then Q /= Barbarian and then Is_Alive (Q)
+           and then PR.Relations (Q) /= No_Contact
+         then
+            declare
+               A     : constant Integer := PR.Attitude (Q);
+               Quiet : constant Boolean :=
+                 G.Turn < PR.Last_Contact (Q) + 12;
+            begin
+               case PR.Relations (Q) is
+                  when Peace =>
+                     if PR.Relation_Age (Q) > 20 and then A < 10
+                       and then Strength (P) * 10 > Strength (Q) * 14
+                       and then Close_To (P, Q, 14)
+                       and then Rng.Chance
+                         (Integer'Max (0, 2 + 2 * PR.Aggression - A / 10
+                          + (if Q = Human then G.Difficulty else 0)))
+                     then
+                        Declare_War (P, Q);
+                     elsif Q = Human and then not Quiet
+                       and then Ask_Human /= null
+                     then
+                        --  bully the human, or offer a deal
+                        declare
+                           Want : constant Natural :=
+                             10 * Natural'Min (G.Players (Q).Gold / 30,
+                                               5 + G.Turn / 40);
+                           Mine : constant Tech_Kind := Tradeable (P, Q);
+                           His  : constant Tech_Kind := Tradeable (Q, P);
+                        begin
+                           if PR.Aggression >= 1 and then A < 20
+                             and then Want >= 30
+                             and then Strength (P) > 2 * Strength (Q)
+                             and then Close_To (P, Q, 16)
+                             and then Rng.Chance (25)
+                           then
+                              PR.Last_Contact (Q) := G.Turn;
+                              if Ask_Human
+                                ("The " & Civ_Name (P) & " ("
+                                 & Attitude_Word (P, Q) & ") demand a tribute"
+                                 & " of" & Natural'Image (Want)
+                                 & " gold. Pay?")
+                              then
+                                 G.Players (Q).Gold :=
+                                   G.Players (Q).Gold - Want;
+                                 PR.Gold := PR.Gold + Want;
+                                 Change_Attitude (P, Q, 8);
+                              else
+                                 Change_Attitude (P, Q, -15);
+                                 if Rng.Chance (40 + 10 * PR.Aggression) then
+                                    Declare_War (P, Q);
+                                 end if;
+                              end if;
+                           elsif A >= 0 and then Mine /= No_Tech
+                             and then His /= No_Tech
+                             and then Rng.Chance (20)
+                           then
+                              PR.Last_Contact (Q) := G.Turn;
+                              if Ask_Human
+                                ("The " & Civ_Name (P) & " offer to teach you "
+                                 & Img (Tech_Table (Mine).Name)
+                                 & " in exchange for "
+                                 & Img (Tech_Table (His).Name) & ". Accept?")
+                              then
+                                 Transfer_Tech (P, Q, Mine);
+                                 Transfer_Tech (Q, P, His);
+                                 Change_Attitude (P, Q, 6);
+                              else
+                                 Change_Attitude (P, Q, -2);
+                              end if;
+                           end if;
+                        end;
+                     elsif Q /= Human and then Q > P and then A >= 25
+                       and then G.Players (Q).Attitude (P) >= 25
+                       and then Rng.Chance (2)
+                     then
+                        --  friendly computer players swap knowledge
+                        declare
+                           Mine : constant Tech_Kind := Tradeable (P, Q);
+                           His  : constant Tech_Kind := Tradeable (Q, P);
+                        begin
+                           if Mine /= No_Tech and then His /= No_Tech then
+                              Transfer_Tech (P, Q, Mine);
+                              Transfer_Tech (Q, P, His);
+                              Change_Attitude (P, Q, 3);
+                              Change_Attitude (Q, P, 3);
+                           end if;
+                        end;
                      end if;
-                  end if;
-               when No_Contact =>
-                  null;
-            end case;
+                  when Ceasefire =>
+                     if PR.Relation_Age (Q) > 5 and then A > -30
+                       and then not Quiet and then Rng.Chance (35)
+                     then
+                        PR.Last_Contact (Q) := G.Turn;
+                        if Q = Human then
+                           if Ask_Human /= null
+                             and then Ask_Human
+                               ("The " & Civ_Name (P)
+                                & " propose turning the ceasefire into a"
+                                & " lasting peace. Accept?")
+                           then
+                              Make_Peace (P, Q);
+                           end if;
+                        elsif Accepts_Peace (P => Q, Q => P) then
+                           Make_Peace (P, Q);
+                        end if;
+                     end if;
+                  when War =>
+                     if PR.Relation_Age (Q) > 12 and then not Quiet
+                       and then (Losing (P, Q) or else Rng.Chance (4))
+                       and then A > -70
+                     then
+                        PR.Last_Contact (Q) := G.Turn;
+                        if Q = Human then
+                           if Ask_Human /= null
+                             and then Ask_Human
+                               ("The " & Civ_Name (P)
+                                & " (" & Attitude_Word (P, Q)
+                                & ") propose a ceasefire. Accept?")
+                           then
+                              Make_Ceasefire (P, Q);
+                           else
+                              PR.Relation_Age (Q) := 0;
+                              G.Players (Q).Relation_Age (P) := 0;
+                           end if;
+                        elsif Accepts_Ceasefire (P => Q, Q => P) then
+                           Make_Ceasefire (P, Q);
+                        end if;
+                     end if;
+                  when No_Contact =>
+                     null;
+               end case;
+            end;
          end if;
       end loop;
    end Diplomacy;
@@ -726,6 +938,7 @@ package body AI is
                  and then G.Cities (O).Owner = P
                  and then not G.Cities (O).Prod.Is_Unit
                  and then G.Cities (O).Prod.Building in Wonder_Kind
+                 and then G.Cities (O).Prod.Building /= Space_Colony
                then
                   Wonder_Elsewhere := True;
                end if;

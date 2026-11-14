@@ -67,7 +67,7 @@ package Civ_Types is
       Go_To, Explore, Auto_Work);
    subtype Work_Order is Order_Kind range Build_Road .. Build_Mine;
 
-   type Relation_Kind is (No_Contact, Peace, War);
+   type Relation_Kind is (No_Contact, Peace, Ceasefire, War);
 
    type AI_Task_Kind is
      (Task_None, Task_Settle, Task_Defend, Task_Attack, Task_Explore,
@@ -179,6 +179,7 @@ package Civ_Types is
    type Tech_Set is array (Tech_Kind) of Boolean;
    type Relation_Array is array (Player_Index) of Relation_Kind;
    type Counter_Array is array (Player_Index) of Natural;
+   type Attitude_Array is array (Player_Index) of Integer;
 
    type Player_Rec is record
       Alive         : Boolean := False;
@@ -196,6 +197,9 @@ package Civ_Types is
       Anarchy_Turns : Natural := 0;
       Relations     : Relation_Array := (others => No_Contact);
       Relation_Age  : Counter_Array := (others => 0);
+      Attitude      : Attitude_Array := (others => 0);  --  -100 .. 100
+      Last_Contact  : Counter_Array := (others => 0);   --  turn of last
+                                                        --  AI initiative
       Aggression    : Natural := 1;
       Explored      : Bool_Map := (others => (others => False));
       Visible       : Bool_Map := (others => (others => False));

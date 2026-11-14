@@ -133,6 +133,9 @@ package Logic is
    procedure Check_Player (P : Player_Index);
    procedure Declare_War (P, Q : Player_Index);
    procedure Make_Peace (P, Q : Player_Index);
+   procedure Make_Ceasefire (P, Q : Player_Index);
+   --  How P feels about Q, clamped to -100 .. 100.
+   procedure Change_Attitude (P, Q : Player_Index; Delta_V : Integer);
    function Strength (P : Player_Index) return Natural;
    function Score (P : Player_Index) return Natural;
 

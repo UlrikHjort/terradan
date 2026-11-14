@@ -250,8 +250,8 @@ package Rules is
                          To_Name ("+100% science in city")),
       Hoover_Dam   => (To_Name ("Hoover Dam"), 400, 0, Electronics,
                        Hoover_Dam, To_Name ("+25% shields all cities")),
-      Space_Colony => (To_Name ("Space Colony"), 900, 0, Space_Flight,
-                       Space_Colony, To_Name ("Wins the game!")));
+      Space_Colony => (To_Name ("Space Colony"), 1100, 0, Space_Flight,
+                       Factory, To_Name ("Wins the game!")));
 
    ------------------------------------------------------------------
    type Gov_Info is record

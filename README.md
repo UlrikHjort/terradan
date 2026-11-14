@@ -28,13 +28,17 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 * Combat in hit-point rounds with terrain, river, fortification,
   veteran, city walls and pikemen bonuses; stacks die together outside
   cities; zones of control. Hover over an enemy to see your attack odds.
-* Diplomacy: contact, peace, war; AIs declare war and sue for peace.
+* Diplomacy: peace, 16-turn ceasefires and war. Each AI remembers how it
+  feels about every civilization (broken treaties, captured cities,
+  gifts, refused demands). Talk to them to trade technologies, give
+  gifts or demand tribute; AIs offer trades, demand tribute from you and
+  swap technologies with their friends.
 * Barbarians: land uprisings and seaborne raids that grow with the era;
   they can take and hold cities. A bounty is paid for each one killed.
 * Caravans: open trade routes (one-off gold and science plus permanent
   extra trade) or carry shields to a wonder.
 * Two ways to win: conquest, or be the first to launch the Space Colony
-  (needs Space Flight); otherwise the game is decided on score in 1975.
+  (needs Space Flight and a Factory; caravans cannot help); otherwise the game is decided on score in 1975.
 * Map options: small/normal/large, sparse/average/abundant land,
   continents/islands/pangaea, barbarians on/off.
 * The AI explores by sea, ferries settlers to other islands and sends
