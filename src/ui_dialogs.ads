@@ -14,6 +14,10 @@ package UI_Dialogs is
    On_Change : Refresh_Proc := null;
 
    procedure Info (Text : String);
+
+   --  File chooser in the save directory; "" if cancelled.
+   function Choose_Save_File (For_Save : Boolean; Suggested : String := "")
+     return String;
    function Ask (Text : String) return Boolean;
 
    --  Returns False if the player chose to quit.

@@ -1,4 +1,6 @@
 with Ada.Streams.Stream_IO;
+with Ada.Directories;
+with Ada.Environment_Variables;
 with Civ_Types; use Civ_Types;
 with World; use World;
 with Logic;
@@ -8,6 +10,34 @@ with Barbarians;
 package body Game_Flow is
 
    Magic : constant Integer := 16#71F0_0003#;
+
+   function Save_Dir return String is
+      use Ada.Environment_Variables;
+      Base : constant String :=
+        (if Exists ("XDG_DATA_HOME") and then Value ("XDG_DATA_HOME") /= ""
+         then Value ("XDG_DATA_HOME")
+         elsif Exists ("HOME") then Value ("HOME") & "/.local/share"
+         else ".");
+      Dir  : constant String := Base & "/ada-civ/saves";
+   begin
+      if not Ada.Directories.Exists (Dir) then
+         Ada.Directories.Create_Path (Dir);
+      end if;
+      return Dir;
+   exception
+      when others =>
+         return ".";
+   end Save_Dir;
+
+   function Autosave_Path return String is
+   begin
+      return Save_Dir & "/autosave.sav";
+   end Autosave_Path;
+
+   function Quicksave_Path return String is
+   begin
+      return Save_Dir & "/quicksave.sav";
+   end Quicksave_Path;
 
    function Status return Outcome is
       Others_Alive : Boolean := False;
@@ -68,6 +98,14 @@ package body Game_Flow is
       end if;
       Logic.Run_Orders (Human);
       Update_Visibility (Human);
+      if Autosave_Enabled and then G.Turn mod Autosave_Every = 0 then
+         declare
+            Ok : constant Boolean := Save_Game (Autosave_Path);
+            pragma Unreferenced (Ok);
+         begin
+            null;
+         end;
+      end if;
    end End_Human_Turn;
 
    function Save_Game (Path : String) return Boolean is

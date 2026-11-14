@@ -35,7 +35,6 @@ with UI_Dialogs;
 package body UI is
 
    NL : constant String := (1 => ASCII.LF);
-   Save_File : constant String := "civ_game.sav";
 
    Win         : Gtk_Window;
    Map_Area    : Gtk_Drawing_Area;
@@ -66,6 +65,8 @@ package body UI is
    Pending : String_Vectors.Vector;
 
    procedure Start_Human_Turn;
+   procedure Do_Save (Path : String);
+   procedure Do_Load (Path : String);
 
    ------------------------------------------------------------------
    --  Callbacks for the rules engine
@@ -1036,6 +1037,10 @@ package body UI is
          Do_Move (1, 1);
       elsif K = GDK_Return or else K = GDK_KP_Enter then
          End_Turn;
+      elsif K = GDK_F5 then
+         Do_Save (Game_Flow.Quicksave_Path);
+      elsif K = GDK_F9 then
+         Do_Load (Game_Flow.Quicksave_Path);
       elsif K = GDK_Escape then
          Goto_Mode := False;
          Hint := Null_Unbounded_String;
@@ -1252,22 +1257,26 @@ package body UI is
       end if;
    end M_New;
 
-   procedure M_Save (Self : access Gtk_Menu_Item_Record'Class) is
-      pragma Unreferenced (Self);
+   procedure Do_Save (Path : String) is
    begin
-      if Game_Ready then
-         if Game_Flow.Save_Game (Save_File) then
-            UI_Dialogs.Info ("Game saved to " & Save_File & ".");
-         else
-            UI_Dialogs.Info ("Could not save the game.");
-         end if;
+      if not Game_Ready or else Path = "" then
+         return;
       end if;
-   end M_Save;
+      if Game_Flow.Save_Game (Path) then
+         Hint := To_Unbounded_String ("Game saved.");
+         Message (Human, "Game saved to " & Path);
+      else
+         UI_Dialogs.Info ("Could not save the game to " & Path & ".");
+      end if;
+      Refresh;
+   end Do_Save;
 
-   procedure M_Load (Self : access Gtk_Menu_Item_Record'Class) is
-      pragma Unreferenced (Self);
+   procedure Do_Load (Path : String) is
    begin
-      if Game_Flow.Load_Game (Save_File) then
+      if Path = "" then
+         return;
+      end if;
+      if Game_Flow.Load_Game (Path) then
          Game_Ready := True;
          Selected := No_Unit;
          Pending.Clear;
@@ -1281,9 +1290,53 @@ package body UI is
          Select_Next;
          Refresh;
       else
-         UI_Dialogs.Info ("Could not load " & Save_File & ".");
+         UI_Dialogs.Info ("Could not load " & Path & ".");
       end if;
+   end Do_Load;
+
+   function Suggested_Name return String is
+      Y : constant String := Year_String (G.Turn);
+      R : String := Civ_Name (Human) & "_" & Y;
+   begin
+      for C of R loop
+         if C = ' ' then
+            C := '_';
+         end if;
+      end loop;
+      return R & ".sav";
+   end Suggested_Name;
+
+   procedure M_Save (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      if Game_Ready then
+         Do_Save (UI_Dialogs.Choose_Save_File (True, Suggested_Name));
+      end if;
+   end M_Save;
+
+   procedure M_Load (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      Do_Load (UI_Dialogs.Choose_Save_File (False));
    end M_Load;
+
+   procedure M_Quick_Save (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      Do_Save (Game_Flow.Quicksave_Path);
+   end M_Quick_Save;
+
+   procedure M_Quick_Load (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      Do_Load (Game_Flow.Quicksave_Path);
+   end M_Quick_Load;
+
+   procedure M_Load_Auto (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      Do_Load (Game_Flow.Autosave_Path);
+   end M_Load_Auto;
 
    procedure M_Quit (Self : access Gtk_Menu_Item_Record'Class) is
       pragma Unreferenced (Self);
@@ -1446,8 +1499,11 @@ package body UI is
       Main_Box.Pack_Start (Bar, False, False, 0);
       Menu := Add_Menu (Bar, "_Game");
       Add_Item (Menu, "_New game", M_New'Access);
-      Add_Item (Menu, "_Save game", M_Save'Access);
-      Add_Item (Menu, "_Load game", M_Load'Access);
+      Add_Item (Menu, "_Save game...", M_Save'Access);
+      Add_Item (Menu, "_Load game...", M_Load'Access);
+      Add_Item (Menu, "Quick save (F5)", M_Quick_Save'Access);
+      Add_Item (Menu, "Quick load (F9)", M_Quick_Load'Access);
+      Add_Item (Menu, "Load _autosave", M_Load_Auto'Access);
       declare
          Snd : Gtk_Check_Menu_Item;
       begin
@@ -1526,6 +1582,7 @@ package body UI is
 
       if Ada.Environment_Variables.Exists ("CIV_AUTOSTART") then
          --  test hook: start a game directly and quit after a while
+         Game_Flow.Autosave_Enabled := False;
          Setup.New_Game (1, 4, 1, 77);
          G.Players (Human).Researching := Alphabet;
          Game_Ready := True;

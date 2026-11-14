@@ -10,7 +10,11 @@ with Gtk.Combo_Box_Text; use Gtk.Combo_Box_Text;
 with Gtk.Dialog; use Gtk.Dialog;
 with Gtk.Drawing_Area; use Gtk.Drawing_Area;
 with Gtk.Enums; use Gtk.Enums;
+with Gtk.File_Chooser;
+with Gtk.File_Chooser_Dialog; use Gtk.File_Chooser_Dialog;
+with Gtk.File_Filter; use Gtk.File_Filter;
 with Gtk.Frame; use Gtk.Frame;
+with Game_Flow;
 with Gtk.Label; use Gtk.Label;
 with Gtk.Message_Dialog; use Gtk.Message_Dialog;
 with Gtk.Scrolled_Window; use Gtk.Scrolled_Window;
@@ -71,6 +75,52 @@ package body UI_Dialogs is
       R := D.Run;
       D.Destroy;
    end Info;
+
+   function Choose_Save_File (For_Save : Boolean; Suggested : String := "")
+     return String
+   is
+      D      : Gtk_File_Chooser_Dialog;
+      Filter : Gtk_File_Filter;
+      W      : Gtk_Widget;
+      R      : Gtk_Response_Type;
+      Ok     : Boolean;
+      pragma Unreferenced (W, Ok);
+   begin
+      Gtk_New (D, (if For_Save then "Save Game" else "Load Game"),
+               Main_Window,
+               (if For_Save then Gtk.File_Chooser.Action_Save
+                else Gtk.File_Chooser.Action_Open));
+      W := D.Add_Button ("Cancel", Gtk_Response_Cancel);
+      W := D.Add_Button ((if For_Save then "Save" else "Load"),
+                         Gtk_Response_Accept);
+      D.Set_Default_Response (Gtk_Response_Accept);
+      Gtk_New (Filter);
+      Filter.Set_Name ("Saved games (*.sav)");
+      Filter.Add_Pattern ("*.sav");
+      D.Add_Filter (Filter);
+      Ok := D.Set_Current_Folder (Game_Flow.Save_Dir);
+      if For_Save then
+         D.Set_Do_Overwrite_Confirmation (True);
+         D.Set_Current_Name (Suggested);
+      end if;
+      R := D.Run;
+      if R = Gtk_Response_Accept then
+         declare
+            Name : constant String := D.Get_Filename;
+         begin
+            D.Destroy;
+            if For_Save and then Name'Length > 0
+              and then (Name'Length < 4
+                        or else Name (Name'Last - 3 .. Name'Last) /= ".sav")
+            then
+               return Name & ".sav";
+            end if;
+            return Name;
+         end;
+      end if;
+      D.Destroy;
+      return "";
+   end Choose_Save_File;
 
    function Ask (Text : String) return Boolean is
       D : Gtk_Message_Dialog;
