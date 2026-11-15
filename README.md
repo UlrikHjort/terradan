@@ -189,3 +189,7 @@ also plays 60 turns and opens that dialog (`none` opens nothing).
 map seed, and `CIV_TESTAI=1` lets the AI play your side meanwhile. The
 README screenshots were made with
 `CIV_TESTSEED=11 CIV_TESTTURNS=130 CIV_TESTAI=1 CIV_TESTDIALOG=city CIV_AUTOSTART=20000 ./civ`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

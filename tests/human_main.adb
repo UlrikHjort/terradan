@@ -22,6 +22,7 @@ with Logic; use Logic;
 with AI;
 with Setup;
 with Game_Flow;
+with Test_Paths;
 with Advisors;
 
 procedure Human_Main is
@@ -803,8 +804,8 @@ procedure Human_Main is
          return To_String (T);
       end Tag;
       --  unique per argument list so parallel runs do not collide
-      A : constant String := "/tmp/claude-1000/human_a" & Tag & ".sav";
-      B : constant String := "/tmp/claude-1000/human_b" & Tag & ".sav";
+      A : constant String := Test_Paths.Temp_File ("human_a" & Tag & ".sav");
+      B : constant String := Test_Paths.Temp_File ("human_b" & Tag & ".sav");
    begin
       if not Game_Flow.Save_Game (A) then
          Fail ("save failed");

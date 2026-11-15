@@ -6,11 +6,12 @@ with Logic;
 with AI;
 with Setup;
 with Game_Flow;
+with Test_Paths;
 
 procedure Save_Main is
    Opt : Setup.Game_Options;
-   A   : constant String := "/tmp/claude-1000/rt_a.sav";
-   B   : constant String := "/tmp/claude-1000/rt_b.sav";
+   A   : constant String := Test_Paths.Temp_File ("rt_a.sav");
+   B   : constant String := Test_Paths.Temp_File ("rt_b.sav");
    Turn_Before : Natural;
    W_Before : Integer;
 begin

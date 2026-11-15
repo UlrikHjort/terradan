@@ -9,6 +9,7 @@ with World; use World;
 with Logic; use Logic;
 with Setup;
 with Game_Flow;
+with Test_Paths;
 
 procedure Modern_Main is
    Failures : Natural := 0;
@@ -290,7 +291,7 @@ begin
 
    Put_Line ("Save and load");
    declare
-      Path : constant String := "/tmp/claude-1000/modern_test.sav";
+      Path : constant String := Test_Paths.Temp_File ("modern_test.sav");
       Nukes : constant Natural := G.Nukes_Used;
       Warm  : constant Natural := G.Warmings;
    begin

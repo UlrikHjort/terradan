@@ -1,3 +1,4 @@
 obj/
 /civ
 *.sav
+civ.status
