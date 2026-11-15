@@ -68,6 +68,14 @@ package body UI_Dialogs is
       return L;
    end Make_Label;
 
+   --  One round of talks per civilization per turn.
+   Talked_Turn : array (Player_Index) of Integer := (others => -1);
+
+   procedure Reset_Game_Session is
+   begin
+      Talked_Turn := (others => -1);
+   end Reset_Game_Session;
+
    procedure Info (Text : String) is
       D : Gtk_Message_Dialog;
       R : Gtk_Response_Type;
@@ -1110,8 +1118,6 @@ package body UI_Dialogs is
       Dip_Dialog.Response (Gtk_Response_OK);
    end Dip_Clicked;
 
-   --  One round of talks per civilization per turn.
-   Talked_Turn : array (Player_Index) of Integer := (others => -1);
 
    function Rel_Text (R : Relation_Kind) return String is
    begin

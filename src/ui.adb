@@ -710,6 +710,8 @@ package body UI is
    exception
       when E : others =>
          UI_Dialogs.Report_Error (E, Popup => True);
+         Hint := Null_Unbounded_String;
+         Start_Human_Turn;
    end End_Turn;
 
    procedure New_Game_Flow is
@@ -722,6 +724,7 @@ package body UI is
          return;
       end if;
       Setup.New_Game (Opt);
+      UI_Dialogs.Reset_Game_Session;
       Path_N := 0;
       Game_Ready := True;
       Selected := No_Unit;
@@ -782,12 +785,16 @@ package body UI is
             Q : constant Player_Id := Tile_Owner (NX, NY);
          begin
             if UI_Dialogs.Ask
-              ("You have a "
-               & (if G.Players (Human).Relations (Q) = Ceasefire
-                  then "ceasefire" else "peace treaty")
-               & " with the " & Civ_Name (Q)
-               & ". Break it and declare war? Every civilization will trust"
-               & " you less.")
+              (case G.Players (Human).Relations (Q) is
+                  when Ceasefire | Peace =>
+                     "You have a "
+                     & (if G.Players (Human).Relations (Q) = Ceasefire
+                        then "ceasefire" else "peace treaty")
+                     & " with the " & Civ_Name (Q)
+                     & ". Break it and declare war? Every civilization will"
+                     & " trust you less.",
+                  when others =>
+                     "Declare war on the " & Civ_Name (Q) & "?")
             then
                Declare_War (Human, Q);
                R := Move (U, NX, NY);
@@ -1343,6 +1350,7 @@ package body UI is
          return;
       end if;
       if Game_Flow.Load_Game (Path) then
+         UI_Dialogs.Reset_Game_Session;
          Game_Ready := True;
          Selected := No_Unit;
          Pending.Clear;

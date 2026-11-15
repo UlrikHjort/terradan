@@ -2325,6 +2325,19 @@ package body Logic is
       end if;
       Kill_Unit (U);
       Assign_Workers (C);
+      --  a neighbour may have lost the new centre tile: let it reassign
+      for O in City_Index loop
+         if O /= C and then G.Cities (O).Alive
+           and then Dist (G.Cities (O).X, G.Cities (O).Y,
+                          G.Cities (C).X, G.Cities (C).Y) <= 4
+         then
+            if G.Cities (O).Manual then
+               Validate_Manual (O);
+            else
+               Assign_Workers (O);
+            end if;
+         end if;
+      end loop;
       G.Cities (C).Prod := (Is_Unit => True, Unit => Warriors,
                             Building => Barracks);
       Message (P, "The city of " & City_Name (C) & " is founded.");

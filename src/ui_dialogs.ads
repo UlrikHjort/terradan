@@ -16,6 +16,10 @@ package UI_Dialogs is
 
    procedure Info (Text : String);
 
+   --  Forget per-game UI state (e.g. who you already talked to this turn)
+   --  after a new game or a load.
+   procedure Reset_Game_Session;
+
    --  Last-resort handler for unexpected errors in event callbacks: logs
    --  the error and (a few times per session) tells the player.
    procedure Report_Error (E : Ada.Exceptions.Exception_Occurrence;

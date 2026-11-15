@@ -1,5 +1,7 @@
 with Ada.Streams.Stream_IO;
 with Ada.Directories;
+with Ada.Exceptions;
+with Ada.Text_IO;
 with Ada.Environment_Variables;
 with Civ_Types; use Civ_Types;
 with World; use World;
@@ -79,6 +81,18 @@ package body Game_Flow is
       end loop;
    end Record_History;
 
+   --  An unexpected error in one computer player's turn must not leave
+   --  the game turn half finished: log it and carry on with the others.
+   procedure Report (Who : String; E : Ada.Exceptions.Exception_Occurrence)
+   is
+   begin
+      Ada.Text_IO.Put_Line
+        (Ada.Text_IO.Standard_Error, "Ada Civilization: error in " & Who
+         & "'s turn: " & Ada.Exceptions.Exception_Information (E));
+      Message (Human, "Internal error during the " & Who & " turn ("
+               & Ada.Exceptions.Exception_Name (E) & ").");
+   end Report;
+
    procedure End_Human_Turn is
    begin
       Record_History;
@@ -87,17 +101,29 @@ package body Game_Flow is
       end if;
       for P in 2 .. G.Num_Players loop
          if G.Players (P).Alive then
-            Logic.Begin_Turn (P);
+            begin
+               Logic.Begin_Turn (P);
+               if G.Space_Winner = No_Player then
+                  AI.Play_Turn (P);
+               end if;
+            exception
+               when E : others =>
+                  Report (Civ_Name (P), E);
+            end;
             if G.Space_Winner /= No_Player then
                G.Game_Over := True;
                return;
             end if;
-            AI.Play_Turn (P);
          end if;
       end loop;
       if G.Barbarians and then G.Players (Barbarian).Alive then
-         Logic.Begin_Turn (Barbarian);
-         Barbarians.Play_Turn;
+         begin
+            Logic.Begin_Turn (Barbarian);
+            Barbarians.Play_Turn;
+         exception
+            when E : others =>
+               Report ("Barbarians", E);
+         end;
       end if;
       for P in 1 .. G.Num_Players loop
          Logic.Check_Player (P);
