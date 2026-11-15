@@ -112,6 +112,15 @@ played by the AI (built with assertions and overflow checks):
     gprbuild -P sim.gpr
     obj/sim/sim_main 400 42 ISLANDS LARGE   # turns, seed, shape, size
 
+`obj/sim/human_main` (also built by `sim.gpr`) is a randomized "monkey"
+that plays the human side through the same rules entry points as the
+user interface, and checks game-state invariants (unit lists, ships and
+cargo, worked tiles, citizens, relations, gold) after every turn, plus
+save/load round trips every 40 turns:
+
+    obj/sim/human_main 400 7 ISLANDS NORMAL        # turns, seed, shape, size
+    obj/sim/human_main 300 7 CONTINENTS NORMAL rich  # start with most techs
+
 `render_test.gpr` renders the map (`render_main`) and all unit icons
 (`icons_main`) to PNGs without opening a window.
 For GUI smoke tests, `CIV_AUTOSTART=<ms>` starts a game directly and

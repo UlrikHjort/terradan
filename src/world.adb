@@ -443,6 +443,23 @@ package body World is
                G.Map (WX, Y).Road := True;
                G.Map (WX, Y).Railroad := Has_Tech (Owner, Railroad);
                G.Map (WX, Y).Hut := False;
+               --  a neighbour working this tile loses it to the new city
+               declare
+                  Old : constant City_Id := G.Map (WX, Y).Worked_By;
+               begin
+                  if Old /= No_City and then Old /= C then
+                     for I in 2 .. Num_Radius loop
+                        if G.Cities (Old).Worked (I)
+                          and then City_Tile_X (Old, I) = WX
+                          and then City_Tile_Y (Old, I) = Y
+                        then
+                           G.Cities (Old).Worked (I) := False;
+                           G.Cities (Old).Entertainers :=
+                             G.Cities (Old).Entertainers + 1;
+                        end if;
+                     end loop;
+                  end if;
+               end;
                G.Map (WX, Y).Worked_By := C;
                Reveal (Owner, WX, Y, 2);
                return C;
