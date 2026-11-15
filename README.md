@@ -18,7 +18,7 @@ endorsed by the owners of any commercial strategy game.
 ## Build and run
 
     gprbuild -P terradan.gpr
-    ./terradan
+    bin/terradan
 
 Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 
@@ -188,7 +188,7 @@ also plays 60 turns and opens that dialog (`none` opens nothing).
 `CIV_TESTTURNS=<n>` changes the number of turns, `CIV_TESTSEED=<n>` the
 map seed, and `CIV_TESTAI=1` lets the AI play your side meanwhile. The
 README screenshots were made with
-`CIV_TESTSEED=11 CIV_TESTTURNS=130 CIV_TESTAI=1 CIV_TESTDIALOG=city CIV_AUTOSTART=20000 ./terradan`.
+`CIV_TESTSEED=11 CIV_TESTTURNS=130 CIV_TESTAI=1 CIV_TESTDIALOG=city CIV_AUTOSTART=20000 bin/terradan`.
 
 ## License
 

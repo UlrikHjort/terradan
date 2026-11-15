@@ -1,5 +1,4 @@
 obj/
-/civ
-/terradan
+bin/
 *.sav
 civ.status
