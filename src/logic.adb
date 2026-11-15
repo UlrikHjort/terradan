@@ -58,6 +58,10 @@ package body Logic is
             R.Trade := R.Trade + 1;
          end if;
       end if;
+      if T.Pollution then
+         R := (R.Food - R.Food / 2, R.Shields - R.Shields / 2,
+               R.Trade - R.Trade / 2);
+      end if;
       if Center and then R.Shields = 0 then
          R.Shields := 1;
       end if;
@@ -179,6 +183,9 @@ package body Logic is
       begin
          if CR.Buildings (Factory) then
             S.Shields := S.Shields + Base_S / 2;
+            if CR.Buildings (Power_Plant) then
+               S.Shields := S.Shields + Base_S / 4;
+            end if;
          end if;
          if CR.Buildings (Pyramids) then
             S.Shields := S.Shields + Base_S / 4;
@@ -609,9 +616,13 @@ package body Logic is
       case K is
          when Warriors | Phalanx => return Has_Tech (P, Feudalism);
          when Pikemen | Archers  => return Has_Tech (P, Gunpowder);
-         when Musketeers | Legion | Knights =>
+         when Musketeers | Legion =>
             return Has_Tech (P, Conscription);
+         when Knights            =>
+            return Has_Tech (P, Conscription)
+              or else Has_Tech (P, Automobile);
          when Horsemen | Chariot => return Has_Tech (P, Chivalry);
+         when Riflemen           => return Has_Tech (P, Mass_Production);
          when Catapult           => return Has_Tech (P, Metallurgy);
          when Cannon             => return Has_Tech (P, Machine_Tools);
          when Trireme            => return Has_Tech (P, Navigation);
@@ -632,6 +643,9 @@ package body Logic is
          return False;
       end if;
       if Unit_Table (K).Ship and then not Is_Coastal (CR.X, CR.Y) then
+         return False;
+      end if;
+      if K = Nuclear and then G.Wonders (Manhattan_Project) = No_City then
          return False;
       end if;
       return True;
@@ -935,6 +949,140 @@ package body Logic is
       end if;
    end Complete_Production;
 
+   function Pollution_Chance (C : City_Id; S : City_Stats) return Natural
+   is
+      CR    : City_Rec renames G.Cities (C);
+      P     : constant Player_Id := CR.Owner;
+      Prod  : Integer := Integer'Max (0, S.Shields - 20);
+      Level : Natural := 0;
+      Pop   : Integer;
+   begin
+      if CR.Buildings (Recycling_Center) then
+         Prod := Prod / 3;
+      end if;
+      if Owns_Wonder (P, Hoover_Dam) then
+         Prod := Prod / 2;   --  clean hydro power
+      end if;
+      if Has_Tech (P, Industrialization) then
+         Level := 1;
+      end if;
+      if Has_Tech (P, Automobile) then
+         Level := 2;
+      end if;
+      if Has_Tech (P, Mass_Production) then
+         Level := 3;
+      end if;
+      Pop := CR.Size * Level / 4;
+      if CR.Buildings (Mass_Transit) then
+         Pop := 0;
+      end if;
+      return Natural (Integer'Min (100, Prod + Pop));
+   end Pollution_Chance;
+
+   function Pollution_Chance (C : City_Id) return Natural is
+   begin
+      return Pollution_Chance (C, Compute (C));
+   end Pollution_Chance;
+
+   procedure Pollute (C : City_Id; S : City_Stats) is
+      CR : City_Rec renames G.Cities (C);
+   begin
+      if not Rng.Chance (Pollution_Chance (C, S)) then
+         return;
+      end if;
+      for Try in 1 .. 12 loop
+         declare
+            I : constant Positive := Rng.Range_Int (2, Num_Radius);
+            X : constant Integer := City_Tile_X (C, I);
+            Y : constant Integer := City_Tile_Y (C, I);
+         begin
+            if On_Map (Y) and then Is_Land (X, Y)
+              and then G.Map (X, Y).City = No_City
+              and then not G.Map (X, Y).Pollution
+            then
+               G.Map (X, Y).Pollution := True;
+               Message (CR.Owner, "Pollution near " & City_Name (C) & "!");
+               return;
+            end if;
+         end;
+      end loop;
+   end Pollute;
+
+   function Polluted_Tiles return Natural is
+      N : Natural := 0;
+   begin
+      for Y in 0 .. Map_H - 1 loop
+         for X in 0 .. Map_W - 1 loop
+            if G.Map (X, Y).Pollution then
+               N := N + 1;
+            end if;
+         end loop;
+      end loop;
+      return N;
+   end Polluted_Tiles;
+
+   function Warming_Trend return Integer is
+      N : constant Natural := Polluted_Tiles;
+   begin
+      if N > Safe_Pollution then
+         return (N - Safe_Pollution + 1) / 2;
+      elsif N <= Safe_Pollution / 2 then
+         return -2;
+      else
+         return 0;
+      end if;
+   end Warming_Trend;
+
+   procedure Global_Warming is
+      Changed : Natural := 0;
+   begin
+      G.Warmings := G.Warmings + 1;
+      for Y in 0 .. Map_H - 1 loop
+         for X in 0 .. Map_W - 1 loop
+            declare
+               T   : Tile_Rec renames G.Map (X, Y);
+               Old : constant Terrain_Kind := T.Terrain;
+            begin
+               if T.Terrain /= Ocean and then T.City = No_City
+                 and then Rng.Chance (if Is_Coastal (X, Y) then 12 else 5)
+               then
+                  case T.Terrain is
+                     when Grassland =>
+                        T.Terrain :=
+                          (if Is_Coastal (X, Y) then Swamp else Desert);
+                     when Plains  => T.Terrain := Desert;
+                     when Forest  => T.Terrain := Jungle;
+                     when Jungle  => T.Terrain := Swamp;
+                     when Arctic  => T.Terrain := Tundra;
+                     when Tundra  => T.Terrain := Plains;
+                     when others  => null;
+                  end case;
+                  if T.Terrain /= Old then
+                     T.Irrigation := False;
+                     T.Mine := False;
+                     T.Special := False;
+                     Changed := Changed + 1;
+                  end if;
+               end if;
+            end;
+         end loop;
+      end loop;
+      Notify ("Global warming! The climate changes: deserts spread, "
+              & "coasts turn to swamp and forests to jungle ("
+              & Img (Changed) & " tiles changed).");
+   end Global_Warming;
+
+   procedure End_Round is
+      M : constant Integer := G.Warming + Warming_Trend;
+   begin
+      if M >= 100 then
+         G.Warming := 0;
+         Global_Warming;
+      else
+         G.Warming := Natural (Integer'Max (0, M));
+      end if;
+   end End_Round;
+
    procedure Process_City (C : City_Id) is
       CR : City_Rec renames G.Cities (C);
       P  : constant Player_Index := CR.Owner;
@@ -966,6 +1114,8 @@ package body Logic is
          end if;
          CR.Celebrating := Now;
       end;
+
+      Pollute (C, S);
 
       --  food
       CR.Food := CR.Food + S.Food_Surplus;
@@ -1099,7 +1249,7 @@ package body Logic is
    ------------------------------------------------------------------
    function Tech_Cost (P : Player_Index) return Positive is
       N    : constant Natural := Known_Count (P);
-      Base : Integer := 16 + 10 * N + N * N / 4;
+      Base : Integer := 16 + 10 * N + N * N / 10;
    begin
       if G.Players (P).Is_Human then
          case G.Difficulty is
@@ -1240,10 +1390,22 @@ package body Logic is
       DR : Unit_Rec renames G.Units (D);
       T  : Tile_Rec renames G.Map (DR.X, DR.Y);
       V  : Float := Float (Unit_Table (DR.Kind).Defense);
-      A_Land : constant Boolean := A /= No_Unit and then not Is_Ship (A);
+      A_Land : constant Boolean :=
+        A /= No_Unit and then not Is_Ship (A) and then not Is_Air (A);
    begin
       if V <= 0.0 then
          V := 0.5;
+      end if;
+      if DR.Kind = Fighter and then A /= No_Unit and then Is_Air (A) then
+         V := V * 2.0;   --  interceptors
+      end if;
+      if Is_Air (D) and then T.City = No_City and then DR.Carried_By = No_Unit
+      then
+         --  in flight: no terrain or fortification bonus
+         if DR.Veteran then
+            V := V * 1.5;
+         end if;
+         return V;
       end if;
       if T.Terrain = Ocean then
          if not Is_Ship (D) then
@@ -1334,13 +1496,32 @@ package body Logic is
       return Total;
    end Win_Chance;
 
+   function Aloft (X, Y : Integer) return Boolean is
+      T   : Tile_Rec renames G.Map (Wrap_X (X), Y);
+      Cur : Unit_Id := T.Units;
+   begin
+      if T.City /= No_City or else Cur = No_Unit then
+         return False;
+      end if;
+      while Cur /= No_Unit loop
+         if not Is_Air (Cur) or else G.Units (Cur).Carried_By /= No_Unit then
+            return False;
+         end if;
+         Cur := G.Units (Cur).Next;
+      end loop;
+      return True;
+   end Aloft;
+
    function Can_Attack_Tile (U : Unit_Id; X, Y : Integer) return Boolean is
       UR : Unit_Rec renames G.Units (U);
    begin
       if Unit_Table (UR.Kind).Attack = 0 or else UR.Moves <= 0 then
          return False;
       end if;
-      if Is_Ship (U) then
+      if Aloft (X, Y) and then UR.Kind /= Fighter then
+         return False;   --  only fighters can engage aircraft in flight
+      end if;
+      if Is_Ship (U) or else Is_Air (U) then
          return True;
       end if;
       if G.Map (Wrap_X (X), Y).Terrain = Ocean then
@@ -2025,6 +2206,90 @@ package body Logic is
    ------------------------------------------------------------------
    --  Movement
    ------------------------------------------------------------------
+   function SDI_Protects (P : Player_Index; X, Y : Integer) return City_Id is
+   begin
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner /= P
+           and then G.Cities (C).Buildings (SDI_Defense)
+           and then Dist (G.Cities (C).X, G.Cities (C).Y, X, Y) <= 3
+         then
+            return C;
+         end if;
+      end loop;
+      return No_City;
+   end SDI_Protects;
+
+   procedure Detonate (U : Unit_Id; X, Y : Integer) is
+      P      : constant Player_Index := G.Units (U).Owner;
+      Shield : constant City_Id := SDI_Protects (P, X, Y);
+      Hit    : Flag_Array := (others => False);
+      Target : constant City_Id := G.Map (X, Y).City;
+      Name   : constant String :=
+        (if Target /= No_City then City_Name (Target)
+         else "the " & Civ_Adj (Tile_Owner (X, Y)) & " army");
+      Killed : Natural := 0;
+   begin
+      Kill_Unit (U);
+      if Shield /= No_City then
+         Notify ("The SDI Defense of " & City_Name (Shield)
+                 & " destroyed a " & Civ_Adj (P) & " nuclear missile!");
+         Change_Attitude (G.Cities (Shield).Owner, P, -20);
+         return;
+      end if;
+      G.Nukes_Used := G.Nukes_Used + 1;
+      Sound.Play (Sound.Defeat_Fx);
+      for DY in -1 .. 1 loop
+         for DX in -1 .. 1 loop
+            declare
+               TX : constant Integer := Wrap_X (X + DX);
+               TY : constant Integer := Y + DY;
+            begin
+               if On_Map (TY) then
+                  declare
+                     T : Tile_Rec renames G.Map (TX, TY);
+                  begin
+                     while T.Units /= No_Unit loop
+                        Hit (G.Units (T.Units).Owner) := True;
+                        Kill_Unit (T.Units);
+                        Killed := Killed + 1;
+                     end loop;
+                     if T.City /= No_City then
+                        declare
+                           CR : City_Rec renames G.Cities (T.City);
+                        begin
+                           Hit (CR.Owner) := True;
+                           CR.Size := Integer'Max (1, CR.Size / 2);
+                           CR.Food := 0;
+                           Assign_Workers (T.City);
+                        end;
+                     end if;
+                     if T.Terrain /= Ocean and then T.City = No_City
+                       and then Rng.Chance (60)
+                     then
+                        T.Pollution := True;   --  fallout
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end loop;
+      Notify ("A " & Civ_Adj (P) & " nuclear weapon has struck " & Name
+              & "! " & Img (Killed) & " units destroyed and the city"
+              & " population halved. The world is horrified.");
+      for Q in Player_Index loop
+         if Q /= P and then G.Players (Q).Alive then
+            Change_Attitude (Q, P, (if Hit (Q) then -60 else -30));
+         end if;
+      end loop;
+      for Q in Player_Index loop
+         if Hit (Q) then
+            Update_Visibility (Q);
+            Check_Player (Q);
+         end if;
+      end loop;
+      Update_Visibility (P);
+   end Detonate;
+
    function Move (U : Unit_Id; NX, NY : Integer) return Move_Result is
       UR   : Unit_Rec renames G.Units (U);
       P    : constant Player_Index := UR.Owner;
@@ -2066,13 +2331,20 @@ package body Logic is
          if not At_War (P, Own) then
             return Need_War;
          end if;
+         if UR.Kind = Nuclear then
+            if Aloft (X, Y) then
+               return Blocked;
+            end if;
+            Detonate (U, X, Y);
+            return Nuked;
+         end if;
          if G.Map (X, Y).Units /= No_Unit then
             if not Can_Attack_Tile (U, X, Y) then
                return Blocked;
             end if;
             return Resolve_Attack (U, X, Y);
          elsif G.Map (X, Y).City /= No_City and then Is_Military (U)
-           and then not Is_Ship (U)
+           and then not Is_Ship (U) and then not Is_Air (U)
            and then G.Map (UR.X, UR.Y).Terrain /= Ocean
          then
             Capture_City (G.Map (X, Y).City, U);
@@ -2093,8 +2365,12 @@ package body Logic is
          end if;
       end if;
 
+      if Is_Air (U) and then G.Map (X, Y).Terrain = Ocean then
+         Ship := Free_Ship_At (P, X, Y, For_Air => True);   --  land on it
+      end if;
+
       --  zone of control
-      if not Is_Ship (U) and then UR.Kind /= Explorer
+      if not Is_Ship (U) and then not Is_Air (U) and then UR.Kind /= Explorer
         and then G.Map (UR.X, UR.Y).Terrain /= Ocean
         and then Own /= P
         and then Enemy_Adjacent (P, UR.X, UR.Y)
@@ -2117,7 +2393,9 @@ package body Logic is
 
       if Ship /= No_Unit then
          UR.Carried_By := Ship;
-         UR.Order := Sentry;
+         if not Is_Air (U) then
+            UR.Order := Sentry;
+         end if;
       elsif not Is_Ship (U) then
          UR.Carried_By := No_Unit;
       end if;
@@ -2126,7 +2404,8 @@ package body Logic is
          UR.Order := No_Order;
       end if;
       Place (U, X, Y);
-      if G.Map (X, Y).Hut and then not Is_Ship (U) then
+      if G.Map (X, Y).Hut and then not Is_Ship (U) and then not Is_Air (U)
+      then
          Enter_Hut (U);
       end if;
       Update_Visibility (P);
@@ -2375,6 +2654,8 @@ package body Logic is
          when Build_Mine =>
             return Info.Mine_Bonus > 0 and then not T.Mine
               and then T.City = No_City;
+         when Clean_Up =>
+            return T.Pollution;
       end case;
    end Can_Work;
 
@@ -2413,6 +2694,8 @@ package body Logic is
          when Build_Mine =>
             T.Mine := True;
             T.Irrigation := False;
+         when Clean_Up =>
+            T.Pollution := False;
          when others =>
             null;
       end case;
@@ -2431,12 +2714,13 @@ package body Logic is
    function Upgrade_Target (P : Player_Id; K : Unit_Kind) return Unit_Kind is
       type Chain is array (Positive range <>) of Unit_Kind;
       Foot    : constant Chain := (Warriors, Phalanx, Pikemen, Musketeers,
-                                   Riflemen);
-      Shoot   : constant Chain := (Archers, Legion, Musketeers, Riflemen);
-      Mounted : constant Chain := (Horsemen, Chariot, Knights, Riflemen);
+                                   Riflemen, Mech_Inf);
+      Shoot   : constant Chain := (Archers, Legion, Musketeers, Riflemen,
+                                   Mech_Inf);
+      Mounted : constant Chain := (Horsemen, Chariot, Knights, Armor);
       Siege   : constant Chain := (Catapult, Cannon, Artillery);
       Sail    : constant Chain := (Trireme, Caravel, Frigate, Transport);
-      Steel   : constant Chain := (Ironclad, Destroyer);
+      Iron    : constant Chain := (Ironclad, Destroyer);
       Agents  : constant Chain := (Diplomat, Spy);
 
       function Walk (C : Chain) return Unit_Kind is
@@ -2462,12 +2746,13 @@ package body Logic is
       end Walk;
    begin
       case K is
-         when Warriors | Phalanx | Pikemen | Musketeers => return Walk (Foot);
+         when Warriors | Phalanx | Pikemen | Musketeers | Riflemen =>
+            return Walk (Foot);
          when Archers | Legion                => return Walk (Shoot);
          when Horsemen | Chariot | Knights    => return Walk (Mounted);
          when Catapult | Cannon               => return Walk (Siege);
          when Trireme | Caravel | Frigate     => return Walk (Sail);
-         when Ironclad                        => return Walk (Steel);
+         when Ironclad                        => return Walk (Iron);
          when Diplomat                        => return Walk (Agents);
          when others                          => return K;
       end case;
@@ -2690,11 +2975,19 @@ package body Logic is
                end if;
                T.Mine := True;
                T.Irrigation := False;
+            when Clean_Up =>
+               if not T.Pollution then
+                  return;
+               end if;
+               T.Pollution := False;
          end case;
          N := Tile_Yield (X, Y, P, No_City);
          T := Saved;
          V := 3 * (N.Food - Base.Food) + 2 * (N.Shields - Base.Shields)
            + 2 * (N.Trade - Base.Trade);
+         if Ord = Clean_Up then
+            V := V + 12;   --  pollution also warms the planet
+         end if;
          V := V * 10 / Integer'Max (1, Work_Turns (T.Terrain, Ord));
          if V > Best then
             Best := V;
@@ -2707,6 +3000,7 @@ package body Logic is
          return 0;
       end if;
       Base := Tile_Yield (X, Y, P, No_City);
+      Try (Clean_Up);
       Try (Build_Irrigation);
       Try (Build_Mine);
       Try (Build_Road);
@@ -2869,6 +3163,25 @@ package body Logic is
             end if;
          end if;
       end if;
+
+      --  aircraft must return to a city or carrier in time
+      for U in Unit_Index loop
+         if G.Units (U).Alive and then G.Units (U).Owner = P
+           and then Is_Air (U)
+         then
+            if At_Base (U) then
+               G.Units (U).Fuel_Used := 0;
+            else
+               G.Units (U).Fuel_Used := G.Units (U).Fuel_Used + 1;
+               if G.Units (U).Fuel_Used >= Unit_Table (G.Units (U).Kind).Fuel
+               then
+                  Message (P, "Your " & Unit_Name (U)
+                           & " ran out of fuel and was lost.");
+                  Kill_Unit (U);
+               end if;
+            end if;
+         end if;
+      end loop;
 
       --  units: healing, work, moves
       for U in Unit_Index loop

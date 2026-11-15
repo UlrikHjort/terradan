@@ -201,7 +201,16 @@ package body UI is
          & "Science: " & To_String (Res) & " (+"
          & Img (Research_Income (Human)) & ")" & NL
          & "Cities: " & Img (City_Count (Human)) & "   Score: "
-         & Img (Score (Human)));
+         & Img (Score (Human))
+         & (if Polluted_Tiles > 0 or else G.Warming > 0 then
+              NL & "Pollution: " & Img (Polluted_Tiles) & " tiles  "
+              & (if G.Warming >= 60 then "<span foreground='#d02020'><b>"
+                 else "<b>")
+              & "Warming " & Img (G.Warming) & "%"
+              & (if G.Warming >= 60 then "</b></span>" else "</b>")
+              & (if Warming_Trend > 0 then " (rising)"
+                 elsif Warming_Trend < 0 then " (falling)" else "")
+            else ""));
 
       if Selected /= No_Unit and then G.Units (Selected).Alive then
          declare
@@ -219,6 +228,8 @@ package body UI is
                   when Build_Irrigation => "irrigating ("
                                            & Img (UR.Work_Left) & ")",
                   when Build_Mine => "mining (" & Img (UR.Work_Left) & ")",
+                  when Clean_Up => "cleaning up (" & Img (UR.Work_Left)
+                                   & ")",
                   when Go_To => "going to " & Img (UR.Goto_X) & ","
                                 & Img (UR.Goto_Y),
                   when Explore => "exploring",
@@ -235,6 +246,13 @@ package body UI is
                & "/" & Img (UI_T.Moves)
                & "  HP " & Img (UR.HP) & "/" & Img (Max_HP (UR.Kind)) & NL
                & "Home: " & City_Name (UR.Home) & "   Orders: " & Ord
+               & (if UI_T.Air then
+                    NL & (if At_Base (Selected) then "Fuel: full (at base)"
+                          else "<b>Fuel: must land in a city or carrier "
+                          & (if UI_T.Fuel - UR.Fuel_Used <= 1
+                             then "this turn" else "by next turn")
+                          & "</b>")
+                  else "")
                & (if Upgrade_Target (Human, UR.Kind) /= UR.Kind then
                     NL & "Can upgrade to "
                     & Img (Unit_Table (Upgrade_Target (Human, UR.Kind)).Name)
@@ -785,8 +803,32 @@ package body UI is
       then
          G.Units (U).Order := No_Order;
       end if;
+      if G.Units (U).Kind = Nuclear and then On_Map (NY)
+        and then Tile_Owner (NX, NY) /= No_Player
+        and then Tile_Owner (NX, NY) /= Human
+      then
+         declare
+            Shield : constant City_Id := SDI_Protects (Human, NX, NY);
+         begin
+            if not UI_Dialogs.Ask
+              ("Launch a nuclear strike on the "
+               & Civ_Adj (Tile_Owner (NX, NY))
+               & (if City_At (NX, NY) /= No_City then " city of "
+                  & City_Name (City_At (NX, NY)) else " units")
+               & "? Everything within one tile will be destroyed, cities"
+               & " lose half their people, and every civilization will"
+               & " hate you."
+               & (if Shield /= No_City then " Warning: the SDI Defense of "
+                  & City_Name (Shield) & " will shoot the missile down!"
+                  else ""))
+            then
+               Hint := To_Unbounded_String ("Launch cancelled.");
+               Refresh;
+               return;
+            end if;
+         end;
       --  warn before a likely losing attack
-      if On_Map (NY) and then G.Map (Wrap_X (NX), NY).Units /= No_Unit
+      elsif On_Map (NY) and then G.Map (Wrap_X (NX), NY).Units /= No_Unit
         and then At_War (Human, Tile_Owner (NX, NY))
         and then Can_Attack_Tile (U, NX, NY)
       then
@@ -840,7 +882,19 @@ package body UI is
          when Bad_Terrain =>
             Hint := To_Unbounded_String ("The unit cannot go there.");
          when Blocked =>
-            Hint := To_Unbounded_String ("Blocked.");
+            if On_Map (NY) and then Aloft (NX, NY)
+              and then G.Units (U).Kind /= Fighter
+            then
+               Hint := To_Unbounded_String
+                 ("Only fighters can attack aircraft in flight.");
+            elsif Is_Air (U) and then City_At (NX, NY) /= No_City then
+               Hint := To_Unbounded_String
+                 ("Aircraft cannot capture cities.");
+            else
+               Hint := To_Unbounded_String ("Blocked.");
+            end if;
+         when Nuked =>
+            Hint := To_Unbounded_String ("The missile has struck.");
          when No_Moves =>
             Hint := To_Unbounded_String ("Out of moves.");
          when Attacked_Won =>
@@ -999,6 +1053,9 @@ package body UI is
          when 'm' =>
             Do_Work (Build_Mine);
             return;
+         when 'p' =>
+            Do_Work (Clean_Up);
+            return;
          when 'x' =>
             G.Units (U).Order := Explore;
             for I in 1 .. 4 loop
@@ -1055,10 +1112,13 @@ package body UI is
          when 'l' =>
             declare
                Ship : constant Unit_Id :=
-                 Free_Ship_At (Human, G.Units (U).X, G.Units (U).Y);
+                 Free_Ship_At (Human, G.Units (U).X, G.Units (U).Y,
+                               For_Air => Is_Air (U));
             begin
                if Is_Ship (U) or else Ship = No_Unit then
-                  Hint := To_Unbounded_String ("No ship with room here.");
+                  Hint := To_Unbounded_String
+                    ((if Is_Air (U) then "No carrier with room here."
+                      else "No ship with room here."));
                else
                   G.Units (U).Carried_By := Ship;
                   G.Units (U).Order := Sentry;

@@ -1,3 +1,4 @@
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 --  Automated "human player" test.
 --
 --  A randomized monkey plays the human slot through the same rules entry
@@ -44,7 +45,8 @@ procedure Human_Main is
      (Found, Work, Moved_A, Attacked, Wars, Gotos, Explores, Upgrades,
       Loads, Routes, Wonders_Helped, Productions, Buys, Tiles, Revolutions,
       Trades, Gifts, Tributes, Ceasefires, Peaces, Saves, Questions,
-      Queued, Celebrations, Missions);
+      Queued, Celebrations, Missions, Flights, Air_Strikes, Nukes, Landings,
+      Cleanups);
    Count : array (Action) of Natural := (others => 0);
 
    ------------------------------------------------------------------
@@ -174,6 +176,7 @@ procedure Human_Main is
                      S : Unit_Rec renames G.Units (UR.Carried_By);
                   begin
                      if not S.Alive or else not Is_Ship (UR.Carried_By)
+                       or else not Carries (S.Kind, UR.Kind)
                        or else S.X /= UR.X or else S.Y /= UR.Y
                      then
                         Fail ("unit" & U'Image & " carried by a bad ship");
@@ -190,6 +193,10 @@ procedure Human_Main is
                                 /= UR.Owner)
                   then
                      Fail ("ship" & U'Image & " stranded on land");
+                  end if;
+               elsif Is_Air (U) then
+                  if UR.Fuel_Used >= Unit_Table (UR.Kind).Fuel then
+                     Fail ("aircraft" & U'Image & " out of fuel but alive");
                   end if;
                elsif G.Map (UR.X, UR.Y).Terrain = Ocean
                  and then UR.Carried_By = No_Unit
@@ -315,12 +322,85 @@ procedure Human_Main is
       return False;
    end Random_Explored_Tile;
 
+   --  Aircraft: fly around, strike what is in reach, usually come home.
+   procedure Play_Aircraft (U : Unit_Id) is
+      UR    : Unit_Rec renames G.Units (U);
+      Steps : constant Natural := Roll (Integer'Max (1, Full_Moves (U) / 6));
+      R     : Move_Result;
+   begin
+      Count (Flights) := Count (Flights) + 1;
+      for I in 1 .. Steps loop
+         exit when not UR.Alive or else UR.Moves <= 0;
+         declare
+            D  : constant Positive := Roll (8) + 1;
+            NX : constant Integer := UR.X + Dir_DX (D);
+            NY : constant Integer := UR.Y + Dir_DY (D);
+         begin
+            if On_Map (NY) then
+               --  strike anything hostile next to us
+               for E in 1 .. 8 loop
+                  declare
+                     EX : constant Integer := Wrap_X (UR.X + Dir_DX (E));
+                     EY : constant Integer := UR.Y + Dir_DY (E);
+                  begin
+                     if On_Map (EY) and then G.Map (EX, EY).Units /= No_Unit
+                       and then Tile_Owner (EX, EY) /= Human
+                       and then (At_War (Human, Tile_Owner (EX, EY))
+                                 or else UR.Kind = Nuclear)
+                       and then (UR.Kind /= Nuclear or else Pct (30))
+                       and then Pct (60)
+                     then
+                        if not At_War (Human, Tile_Owner (EX, EY)) then
+                           Declare_War (Human, Tile_Owner (EX, EY));
+                           Count (Wars) := Count (Wars) + 1;
+                        end if;
+                        R := Move (U, EX, EY);
+                        if R = Nuked then
+                           Count (Nukes) := Count (Nukes) + 1;
+                        elsif R in Attacked_Won | Attacked_Lost then
+                           Count (Air_Strikes) := Count (Air_Strikes) + 1;
+                        end if;
+                        exit;
+                     end if;
+                  end;
+               end loop;
+               exit when not UR.Alive or else UR.Moves <= 0;
+               R := Move (U, NX, NY);
+            end if;
+         end;
+      end loop;
+      if UR.Alive and then Pct (90) then
+         declare
+            C : constant City_Id := Nearest_City (Human, UR.X, UR.Y);
+            Ship : constant Unit_Id :=
+              Free_Ship_At (Human, UR.X, UR.Y, For_Air => True);
+         begin
+            if Ship /= No_Unit and then UR.Carried_By = No_Unit then
+               UR.Carried_By := Ship;
+               Count (Landings) := Count (Landings) + 1;
+            elsif C /= No_City then
+               UR.Order := Go_To;
+               UR.Goto_X := G.Cities (C).X;
+               UR.Goto_Y := G.Cities (C).Y;
+               Do_Goto (U);
+               if UR.Alive and then At_Base (U) then
+                  Count (Landings) := Count (Landings) + 1;
+               end if;
+            end if;
+         end;
+      end if;
+   end Play_Aircraft;
+
    procedure Play_Unit (U : Unit_Id) is
       UR : Unit_Rec renames G.Units (U);
       D  : constant Positive := Roll (8) + 1;
       X, Y : Integer;
    begin
       if not UR.Alive or else UR.Moves <= 0 then
+         return;
+      end if;
+      if Is_Air (U) then
+         Play_Aircraft (U);
          return;
       end if;
       case UR.Kind is
@@ -337,7 +417,10 @@ procedure Human_Main is
                                             - Work_Order'Pos (Work_Order'First)
                                             + 1));
                begin
-                  if Can_Work (U, O) then
+                  if Can_Work (U, Clean_Up) then
+                     Start_Work (U, Clean_Up);
+                     Count (Cleanups) := Count (Cleanups) + 1;
+                  elsif Can_Work (U, O) then
                      Start_Work (U, O);
                      Count (Work) := Count (Work) + 1;
                   end if;
@@ -710,8 +793,17 @@ procedure Human_Main is
    end Same_Files;
 
    procedure Round_Trip is
-      A : constant String := "/tmp/claude-1000/human_a.sav";
-      B : constant String := "/tmp/claude-1000/human_b.sav";
+      function Tag return String is
+         T : Unbounded_String;
+      begin
+         for I in 1 .. Ada.Command_Line.Argument_Count loop
+            Append (T, "_" & Ada.Command_Line.Argument (I));
+         end loop;
+         return To_String (T);
+      end Tag;
+      --  unique per argument list so parallel runs do not collide
+      A : constant String := "/tmp/claude-1000/human_a" & Tag & ".sav";
+      B : constant String := "/tmp/claude-1000/human_b" & Tag & ".sav";
    begin
       if not Game_Flow.Save_Game (A) then
          Fail ("save failed");
@@ -726,7 +818,8 @@ procedure Human_Main is
       end if;
    end Round_Trip;
 
-   Opt : Setup.Game_Options;
+   Opt  : Setup.Game_Options;
+   Rich : Boolean := False;
 begin
    if Ada.Command_Line.Argument_Count >= 1 then
       Turns := Natural'Value (Ada.Command_Line.Argument (1));
@@ -749,9 +842,9 @@ begin
    Logic.Caravan_Choice := Caravan_CB'Unrestricted_Access;
    Logic.Diplomat_Choice := Diplomat_CB'Unrestricted_Access;
    Game_Flow.Autosave_Enabled := False;
-   if Ada.Command_Line.Argument_Count >= 5
-     and then Ada.Command_Line.Argument (5) = "rich"
-   then
+   Rich := Ada.Command_Line.Argument_Count >= 5
+     and then Ada.Command_Line.Argument (5) = "rich";
+   if Rich then
       --  start with most of the tech tree to exercise late-game features
       for T in Real_Tech loop
          if T /= Space_Flight then
@@ -763,6 +856,30 @@ begin
 
    for T in 1 .. Turns loop
       exit when G.Game_Over;
+      if Rich then
+         --  modern-age shortcuts: nukes available, and some smog to clean
+         if G.Wonders (Manhattan_Project) = No_City
+           and then Capital (Human) /= No_City
+         then
+            G.Wonders (Manhattan_Project) := Capital (Human);
+            G.Cities (Capital (Human)).Buildings (Manhattan_Project) := True;
+         end if;
+         for C in City_Index loop
+            if G.Cities (C).Alive and then Pct (4) then
+               declare
+                  I : constant Positive := Roll (Num_Radius - 1) + 2;
+                  X : constant Integer := City_Tile_X (C, I);
+                  Y : constant Integer := City_Tile_Y (C, I);
+               begin
+                  if On_Map (Y) and then Is_Land (X, Y)
+                    and then G.Map (X, Y).City = No_City
+                  then
+                     G.Map (X, Y).Pollution := True;
+                  end if;
+               end;
+            end if;
+         end loop;
+      end if;
       Play_Human_Turn;
       Check_Invariants;
       Game_Flow.End_Human_Turn;

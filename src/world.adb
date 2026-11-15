@@ -273,6 +273,36 @@ package body World is
       return Unit_Table (G.Units (U).Kind).Ship;
    end Is_Ship;
 
+   function Is_Air (U : Unit_Id) return Boolean is
+   begin
+      return Unit_Table (G.Units (U).Kind).Air;
+   end Is_Air;
+
+   function Carries (K, C : Unit_Kind) return Boolean is
+   begin
+      if not Unit_Table (K).Ship or else Unit_Table (K).Capacity = 0 then
+         return False;
+      elsif K = Carrier then
+         return Unit_Table (C).Air;
+      else
+         return not Unit_Table (C).Ship and then not Unit_Table (C).Air;
+      end if;
+   end Carries;
+
+   function Is_Land_Transport (K : Unit_Kind) return Boolean is
+   begin
+      return Carries (K, Settlers);
+   end Is_Land_Transport;
+
+   function At_Base (U : Unit_Id) return Boolean is
+      UR : Unit_Rec renames G.Units (U);
+      C  : constant City_Id := G.Map (UR.X, UR.Y).City;
+   begin
+      return (C /= No_City and then G.Cities (C).Owner = UR.Owner)
+        or else (UR.Carried_By /= No_Unit
+                 and then G.Units (UR.Carried_By).Kind = Carrier);
+   end At_Base;
+
    function Is_Military (U : Unit_Id) return Boolean is
    begin
       return Unit_Table (G.Units (U).Kind).Military;
@@ -314,11 +344,14 @@ package body World is
       return N;
    end Cargo_Count;
 
-   function Free_Ship_At (P : Player_Index; X, Y : Integer) return Unit_Id is
+   function Free_Ship_At (P : Player_Index; X, Y : Integer;
+                          For_Air : Boolean := False) return Unit_Id is
       Cur : Unit_Id := G.Map (Wrap_X (X), Y).Units;
    begin
       while Cur /= No_Unit loop
          if G.Units (Cur).Owner = P and then Is_Ship (Cur)
+           and then Carries (G.Units (Cur).Kind,
+                             (if For_Air then Fighter else Settlers))
            and then Cargo_Count (Cur) < Unit_Table (G.Units (Cur).Kind).Capacity
          then
             return Cur;
@@ -339,7 +372,7 @@ package body World is
       From : Tile_Rec renames G.Map (Wrap_X (FX), FY);
       To   : Tile_Rec renames G.Map (Wrap_X (TX), TY);
    begin
-      if Unit_Table (K).Ship then
+      if Unit_Table (K).Ship or else Unit_Table (K).Air then
          return 3;
       end if;
       if From.Railroad and then To.Railroad then
@@ -363,7 +396,9 @@ package body World is
    function Terrain_Ok (U : Unit_Id; X, Y : Integer) return Boolean is
       T : Tile_Rec renames G.Map (Wrap_X (X), Y);
    begin
-      if Is_Ship (U) then
+      if Is_Air (U) then
+         return True;
+      elsif Is_Ship (U) then
          if T.Terrain = Ocean then
             if G.Units (U).Kind = Trireme then
                --  triremes stay within two tiles of land
@@ -635,7 +670,8 @@ package body World is
       for U in Unit_Index loop
          if G.Units (U).Alive and then G.Units (U).Owner = P then
             Reveal (P, G.Units (U).X, G.Units (U).Y,
-                    (if Is_Ship (U) or else G.Units (U).Kind = Explorer
+                    (if Is_Ship (U) or else Is_Air (U)
+                       or else G.Units (U).Kind = Explorer
                      then 2 else 1));
          end if;
       end loop;

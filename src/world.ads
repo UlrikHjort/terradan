@@ -40,11 +40,18 @@ package World is
    function Full_Moves (U : Unit_Id) return Integer;
    function Max_HP (K : Unit_Kind) return Integer;
    function Is_Ship (U : Unit_Id) return Boolean;
+   function Is_Air (U : Unit_Id) return Boolean;
+   --  Ship kind K can carry units of kind C (carriers take aircraft only).
+   function Carries (K, C : Unit_Kind) return Boolean;
+   function Is_Land_Transport (K : Unit_Kind) return Boolean;
    function Is_Military (U : Unit_Id) return Boolean;
    function Tile_Owner (X, Y : Integer) return Player_Id;
    function Units_On (X, Y : Integer) return Natural;
    function Cargo_Count (Ship : Unit_Id) return Natural;
-   function Free_Ship_At (P : Player_Index; X, Y : Integer) return Unit_Id;
+   function Free_Ship_At (P : Player_Index; X, Y : Integer;
+                          For_Air : Boolean := False) return Unit_Id;
+   --  Aircraft at an airfield (own city or carrier) refuel there.
+   function At_Base (U : Unit_Id) return Boolean;
    function Unit_Name (U : Unit_Id) return String;
    function Move_Cost (U : Unit_Id; FX, FY, TX, TY : Integer) return Integer;
    function Terrain_Ok (U : Unit_Id; X, Y : Integer) return Boolean;

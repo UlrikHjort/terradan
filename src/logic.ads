@@ -97,7 +97,7 @@ package Logic is
    ------------------------------------------------------------------
    type Move_Result is
      (Moved, Attacked_Won, Attacked_Lost, Captured, Blocked, No_Moves,
-      Need_War, Zoc_Blocked, Bad_Terrain, Trade_Done, Spy_Done);
+      Need_War, Zoc_Blocked, Bad_Terrain, Trade_Done, Spy_Done, Nuked);
 
    function Move (U : Unit_Id; NX, NY : Integer) return Move_Result;
    function Attack_Value (A : Unit_Id) return Float;
@@ -106,6 +106,19 @@ package Logic is
    function Win_Chance (A, D : Unit_Id) return Float;
    function Can_Attack_Tile (U : Unit_Id; X, Y : Integer) return Boolean;
    function Enemy_Adjacent (P : Player_Index; X, Y : Integer) return Boolean;
+   --  Only aircraft in flight on the tile (they can be hit by fighters only)
+   function Aloft (X, Y : Integer) return Boolean;
+   --  A foreign SDI Defense within range of (X, Y), or No_City.
+   function SDI_Protects (P : Player_Index; X, Y : Integer) return City_Id;
+
+   ------------------------------------------------------------------
+   --  Pollution and global warming
+   ------------------------------------------------------------------
+   Safe_Pollution : constant := 12;  --  polluted tiles the planet absorbs
+   function Pollution_Chance (C : City_Id) return Natural;   --  % per turn
+   function Polluted_Tiles return Natural;
+   function Warming_Trend return Integer;    --  meter change per turn
+   procedure End_Round;                      --  once per turn, all players
 
    ------------------------------------------------------------------
    --  Settlers and orders

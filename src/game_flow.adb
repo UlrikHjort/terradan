@@ -11,7 +11,7 @@ with Barbarians;
 
 package body Game_Flow is
 
-   Magic : constant Integer := 16#71F0_0005#;
+   Magic : constant Integer := 16#71F0_0006#;
 
    function Save_Dir return String is
       use Ada.Environment_Variables;
@@ -128,6 +128,7 @@ package body Game_Flow is
       for P in 1 .. G.Num_Players loop
          Logic.Check_Player (P);
       end loop;
+      Logic.End_Round;
       G.Turn := G.Turn + 1;
       if Status /= Playing then
          G.Game_Over := True;

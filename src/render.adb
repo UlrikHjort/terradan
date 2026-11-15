@@ -381,6 +381,20 @@ package body Render is
          Rectangle (Cr, Hx (0.45), Hy (0.6), Ts * 0.1, Ts * 0.14);
          Fill (Cr);
       end if;
+
+      --  pollution: dark smog blotches
+      if T.Pollution then
+         Set_Source_Rgba (Cr, 0.18, 0.14, 0.08, 0.75);
+         Arc (Cr, Hx (0.3), Hy (0.35), Ts * 0.14, 0.0, 2.0 * Pi);
+         Cairo.Fill (Cr);
+         Arc (Cr, Hx (0.66), Hy (0.3), Ts * 0.11, 0.0, 2.0 * Pi);
+         Cairo.Fill (Cr);
+         Arc (Cr, Hx (0.52), Hy (0.68), Ts * 0.16, 0.0, 2.0 * Pi);
+         Cairo.Fill (Cr);
+         Set_Source_Rgba (Cr, 0.6, 0.55, 0.1, 0.9);
+         Arc (Cr, Hx (0.52), Hy (0.68), Ts * 0.06, 0.0, 2.0 * Pi);
+         Cairo.Fill (Cr);
+      end if;
    end Draw_Terrain;
 
    procedure Draw_City
@@ -628,6 +642,18 @@ package body Render is
             Line (0.1, 0.66, 0.92, 0.3, LW * 2.2);
             Wheel (0.32, 0.74, 0.14);
             Wheel (0.62, 0.74, 0.14);
+         when Armor =>
+            Box (0.12, 0.62, 0.88, 0.84);               --  tracks
+            Box (0.18, 0.48, 0.82, 0.62);               --  hull
+            Box (0.34, 0.34, 0.62, 0.48);               --  turret
+            Line (0.6, 0.41, 0.95, 0.36, LW * 1.4);      --  gun
+         when Mech_Inf =>
+            Box (0.1, 0.42, 0.9, 0.7);
+            Poly3 (0.1, 0.42, 0.3, 0.28, 0.3, 0.42);
+            Box (0.3, 0.28, 0.7, 0.42);
+            Wheel (0.25, 0.78, 0.1);
+            Wheel (0.5, 0.78, 0.1);
+            Wheel (0.75, 0.78, 0.1);
          when Trireme =>
             Hull (False);
             Mast (0.5, True);
@@ -658,6 +684,39 @@ package body Render is
             Hull (False);
             Box (0.22, 0.36, 0.78, 0.62);
             Box (0.60, 0.20, 0.70, 0.36);
+         when Battleship =>
+            Hull (True);
+            Box (0.44, 0.22, 0.56, 0.52);
+            Box (0.18, 0.44, 0.34, 0.56);
+            Box (0.66, 0.44, 0.82, 0.56);
+            Line (0.2, 0.47, 0.02, 0.43, LW * 1.2);
+            Line (0.8, 0.47, 0.98, 0.43, LW * 1.2);
+         when Carrier =>
+            Move_To (Cr, X (0.02), Y (0.5));
+            Line_To (Cr, X (0.98), Y (0.5));
+            Line_To (Cr, X (0.86), Y (0.82));
+            Line_To (Cr, X (0.14), Y (0.82));
+            Close_Path (Cr);
+            Cairo.Fill (Cr);
+            Box (0.68, 0.3, 0.8, 0.5);                  --  island
+            Line (0.12, 0.44, 0.6, 0.44, LW * 0.6);     --  deck line
+         when Fighter =>
+            Poly3 (0.5, 0.05, 0.42, 0.85, 0.58, 0.85);  --  fuselage
+            Poly3 (0.5, 0.35, 0.08, 0.62, 0.92, 0.62);  --  wings
+            Poly3 (0.5, 0.72, 0.3, 0.92, 0.7, 0.92);    --  tail
+         when Bomber =>
+            Box (0.44, 0.08, 0.56, 0.9);
+            Box (0.04, 0.4, 0.96, 0.54);
+            Disc (0.22, 0.58, 0.05);
+            Disc (0.36, 0.58, 0.05);
+            Disc (0.64, 0.58, 0.05);
+            Disc (0.78, 0.58, 0.05);
+            Box (0.3, 0.82, 0.7, 0.9);
+         when Nuclear =>
+            Box (0.42, 0.25, 0.58, 0.82);
+            Poly3 (0.42, 0.25, 0.58, 0.25, 0.5, 0.04);
+            Poly3 (0.42, 0.66, 0.42, 0.88, 0.26, 0.9);
+            Poly3 (0.58, 0.66, 0.58, 0.88, 0.74, 0.9);
       end case;
       Set_Line_Cap (Cr, Cairo_Line_Cap_Butt);
    end Draw_Icon;
@@ -692,6 +751,9 @@ package body Render is
          Set_Line_Width (Cr, 3.5);
       elsif Unit_Table (UR.Kind).Ship then
          Set_RGB (Cr, 0.0, 0.1, 0.5);
+         Set_Line_Width (Cr, 2.5);
+      elsif Unit_Table (UR.Kind).Air then
+         Set_RGB (Cr, 0.35, 0.65, 1.0);
          Set_Line_Width (Cr, 2.5);
       else
          Set_RGB (Cr, 0.0, 0.0, 0.0);
@@ -748,6 +810,7 @@ package body Render is
          when Build_Railroad   => Letter := 'T';
          when Build_Irrigation => Letter := 'I';
          when Build_Mine       => Letter := 'M';
+         when Clean_Up         => Letter := 'P';
          when Go_To            => Letter := 'G';
          when Explore          => Letter := 'X';
          when Auto_Work        => Letter := 'A';

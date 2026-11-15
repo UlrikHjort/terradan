@@ -451,6 +451,13 @@ package body UI_Dialogs is
               & " We Love the King Day!</b></span>"
             elsif Would_Celebrate (C, S) then
               NL & "<i>The people will celebrate next turn.</i>"
+            else "")
+         & (if Pollution_Chance (C) > 0 then
+              NL & "<span foreground='#806000'>Pollution risk "
+              & Img (Pollution_Chance (C)) & "% per turn"
+              & (if Pollution_Chance (C) >= 10 then
+                   " (Mass Transit / Recycling Center help)" else "")
+              & "</span>"
             else ""));
       declare
          Q : Unbounded_String;
@@ -1573,6 +1580,8 @@ package body UI_Dialogs is
          & "  R on a road builds a railroad once you know Railroad" & NL
          & "  Shift+D  disband       C  centre map on unit" & NL
          & "  E  caravan in a city: trade route / help wonder" & NL
+         & "  P  clean up pollution (Settlers)" & NL
+         & "  L  land an aircraft on a carrier on the same tile" & NL
          & "  Move a Diplomat or Spy into a foreign city for missions:" & NL
          & "     embassy, investigate, steal tech, sabotage, incite revolt"
          & NL & NL
@@ -1594,7 +1603,21 @@ package body UI_Dialogs is
          & "  Win by conquest, or be first to build the Space Colony"
          & " (Space Flight)." & NL
          & "  Barbarians raid from the sea and the wilds: keep defenders"
-         & " home!",
+         & " home!" & NL & NL
+         & "<b>The modern age</b>" & NL
+         & "  Aircraft fly over anything but must end in a city or on a"
+         & " carrier:" & NL
+         & "  Fighters the same turn, Bombers by the next.  Only Fighters"
+         & " can" & NL
+         & "  attack aircraft in flight.  Fighters intercept air attacks."
+         & NL
+         & "  Big productive cities pollute; polluted tiles yield half."
+         & "  Too much" & NL
+         & "  pollution in the world fills the warming meter and changes"
+         & " the climate." & NL
+         & "  Once anyone builds the Manhattan Project, Nuclear missiles"
+         & " can be built." & NL
+         & "  An SDI Defense shoots down nukes aimed within 3 tiles.",
          Markup => True), False, False, 4);
       Add_Close (D);
       D.Show_All;

@@ -34,8 +34,12 @@ package Civ_Types is
    type Unit_Kind is
      (Settlers, Explorer, Caravan, Diplomat, Spy, Warriors, Phalanx, Archers, Horsemen, Legion,
       Chariot, Catapult, Pikemen, Knights, Musketeers, Cannon, Riflemen,
-      Artillery, Trireme, Caravel, Frigate, Ironclad, Destroyer, Transport);
-   subtype Ship_Kind is Unit_Kind range Trireme .. Transport;
+      Artillery, Armor, Mech_Inf,
+      Trireme, Caravel, Frigate, Ironclad, Destroyer, Transport, Battleship,
+      Carrier,
+      Fighter, Bomber, Nuclear);
+   subtype Ship_Kind is Unit_Kind range Trireme .. Carrier;
+   subtype Air_Kind is Unit_Kind range Fighter .. Nuclear;
 
    type Tech_Kind is
      (No_Tech,
@@ -48,24 +52,27 @@ package Civ_Types is
       Physics, Invention, Gunpowder, Magnetism, Metallurgy,
       Theory_Of_Gravity, Economics, Democracy, Conscription, Steam_Engine,
       Machine_Tools, Railroad, Electricity, Industrialization, Electronics,
-      Space_Flight, Espionage);
+      Space_Flight, Espionage,
+      Steel, The_Corporation, Refining, Flight, Automobile, Advanced_Flight,
+      Mass_Production, Computers, Rocketry, Nuclear_Fission, Recycling);
    subtype Real_Tech is Tech_Kind range Alphabet .. Tech_Kind'Last;
 
    type Building_Kind is
      (Palace, Barracks, Granary, Temple, City_Walls, Library, Marketplace,
       Courthouse, Harbour, Aqueduct, Colosseum, Cathedral, University_B,
-      Bank, Factory,
+      Bank, Factory, Power_Plant, Mass_Transit, Recycling_Center, SDI_Defense,
       Pyramids, Colossus, Hanging_Gardens, Great_Wall, Copernicus,
-      Michelangelo, Magellan, Newton_College, Hoover_Dam, Space_Colony);
+      Michelangelo, Magellan, Newton_College, Hoover_Dam, Manhattan_Project,
+      Space_Colony);
    subtype Wonder_Kind is Building_Kind range Pyramids .. Space_Colony;
 
    type Government_Kind is (Anarchy, Despotism, Monarchy, Republic, Democracy);
 
    type Order_Kind is
      (No_Order, Fortified, Sentry, Build_Road, Build_Railroad,
-      Build_Irrigation, Build_Mine,
+      Build_Irrigation, Build_Mine, Clean_Up,
       Go_To, Explore, Auto_Work);
-   subtype Work_Order is Order_Kind range Build_Road .. Build_Mine;
+   subtype Work_Order is Order_Kind range Build_Road .. Clean_Up;
 
    type Relation_Kind is (No_Contact, Peace, Ceasefire, War);
 
@@ -117,6 +124,7 @@ package Civ_Types is
       Irrigation : Boolean := False;
       Mine       : Boolean := False;
       Hut        : Boolean := False;
+      Pollution  : Boolean := False;
       City       : City_Id := No_City;
       Units      : Unit_Id := No_Unit;   --  head of the stack list
       Worked_By  : City_Id := No_City;
@@ -148,6 +156,7 @@ package Civ_Types is
       Wait_Turns : Natural := 0;
       Done       : Boolean := False;      --  human pressed "skip"
       Sea_Target : Boolean := False;      --  AI: target is overseas
+      Fuel_Used  : Natural := 0;          --  aircraft: turns away from base
    end record;
 
    type Worked_Array is array (1 .. Num_Radius) of Boolean;
@@ -240,6 +249,9 @@ package Civ_Types is
       Height      : Integer := 50;
       Barbarians  : Boolean := True;
       Space_Winner : Player_Id := No_Player;
+      Warming     : Natural := 0;    --  global warming meter (0 .. 100)
+      Warmings    : Natural := 0;    --  times the climate changed
+      Nukes_Used  : Natural := 0;
       History     : History_Array := (others => (others => (others => 0)));
    end record;
 

@@ -38,7 +38,9 @@ package body AI is
       Cur : Unit_Id := G.Map (G.Cities (C).X, G.Cities (C).Y).Units;
    begin
       while Cur /= No_Unit loop
-         if Is_Military (Cur) and then not Is_Ship (Cur) then
+         if Is_Military (Cur) and then not Is_Ship (Cur)
+           and then not Is_Air (Cur)
+         then
             N := N + 1;
          end if;
          Cur := G.Units (Cur).Next;
@@ -320,6 +322,9 @@ package body AI is
          when Seafaring | Map_Making | Navigation => return 6;
          when Trade => return 16;
          when Industrialization | Electronics => return 18;
+         when Computers | Rocketry => return 22;
+         when Mass_Production | Recycling => return 15;
+         when Flight | Advanced_Flight | Automobile => return 10 + 3 * A;
          when Space_Flight => return 40;
          when others => return 10;
       end case;
@@ -698,6 +703,7 @@ package body AI is
    begin
       for K in Unit_Kind loop
          if Unit_Table (K).Military and then not Unit_Table (K).Ship
+           and then not Unit_Table (K).Air
            and then Can_Build_Unit (C, K)
          then
             declare
@@ -721,6 +727,7 @@ package body AI is
    begin
       for K in Unit_Kind loop
          if Unit_Table (K).Military and then not Unit_Table (K).Ship
+           and then not Unit_Table (K).Air
            and then Can_Build_Unit (C, K)
          then
             declare
@@ -924,6 +931,60 @@ package body AI is
       end if;
       if Can_Build (C, Factory) and then S.Shields >= 8 then
          return Bld_Prod (Factory);
+      end if;
+
+      --  the modern age: pollution control, power, missile defence
+      declare
+         Smog : constant Natural := Pollution_Chance (C);
+      begin
+         if Smog >= 6 then
+            if Can_Build (C, Mass_Transit) and then CR.Size >= 8 then
+               return Bld_Prod (Mass_Transit);
+            end if;
+            if Can_Build (C, Recycling_Center) then
+               return Bld_Prod (Recycling_Center);
+            end if;
+            if Can_Build (C, Mass_Transit) then
+               return Bld_Prod (Mass_Transit);
+            end if;
+         end if;
+         if Can_Build (C, Power_Plant) and then S.Shields >= 15
+           and then Smog < 10
+         then
+            return Bld_Prod (Power_Plant);
+         end if;
+      end;
+      if G.Wonders (Manhattan_Project) /= No_City
+        and then Can_Build (C, SDI_Defense) and then CR.Size >= 8
+        and then (War or else Rng.Chance (30))
+      then
+         return Bld_Prod (SDI_Defense);
+      end if;
+      if War and then Room > 0 then
+         if Can_Build_Unit (C, Nuclear) and then PR.Aggression >= 2
+           and then Count_Kind (P, Nuclear) = 0 and then S.Shields >= 10
+           and then Rng.Chance (10)
+         then
+            return Unit_Prod (Nuclear);
+         end if;
+         if Can_Build_Unit (C, Bomber)
+           and then Count_Kind (P, Bomber) < 1 + Cities / 4
+           and then Rng.Chance (20)
+         then
+            return Unit_Prod (Bomber);
+         end if;
+         if Can_Build_Unit (C, Fighter)
+           and then Count_Kind (P, Fighter) < 1 + Cities / 5
+           and then Rng.Chance (12)
+         then
+            return Unit_Prod (Fighter);
+         end if;
+         if Can_Build_Unit (C, Battleship)
+           and then Count_Kind (P, Battleship) < 1 + Cities / 6
+           and then Rng.Chance (8)
+         then
+            return Unit_Prod (Battleship);
+         end if;
       end if;
 
       --  a few diplomats for embassies and espionage
@@ -1303,8 +1364,7 @@ package body AI is
    begin
       for U in Unit_Index loop
          if G.Units (U).Alive and then G.Units (U).Owner = P
-           and then Is_Ship (U)
-           and then Unit_Table (G.Units (U).Kind).Capacity > 0
+           and then Is_Land_Transport (G.Units (U).Kind)
          then
             N := N + 1;
          end if;
@@ -1333,7 +1393,7 @@ package body AI is
    begin
       K := Trireme;
       for S in Ship_Kind loop
-         if Unit_Table (S).Capacity > 0 and then Can_Build_Unit (C, S)
+         if Is_Land_Transport (S) and then Can_Build_Unit (C, S)
            and then (not Found
                      or else Unit_Table (S).Capacity
                        + Unit_Table (S).Moves
@@ -1602,7 +1662,9 @@ package body AI is
    procedure Ship_AI (U : Unit_Id) is
       UR  : Unit_Rec renames G.Units (U);
       P   : constant Player_Index := UR.Owner;
-      Cap : constant Natural := Unit_Table (UR.Kind).Capacity;
+      Cap : constant Natural :=
+        (if Is_Land_Transport (UR.Kind) then Unit_Table (UR.Kind).Capacity
+         else 0);
       Cargo : constant Natural := Cargo_Count (U);
       S   : Path_Status;
       pragma Unreferenced (S);
@@ -2311,6 +2373,177 @@ package body AI is
    end Caravan_AI;
 
    ------------------------------------------------------------------
+   --  Aircraft
+   ------------------------------------------------------------------
+   --  Fly one tile at a time towards (TX, TY) through free or own tiles,
+   --  stopping at distance Stop.  True if it got there.
+   function Fly (U : Unit_Id; TX, TY, Stop : Integer) return Boolean is
+      UR : Unit_Rec renames G.Units (U);
+      P  : constant Player_Index := UR.Owner;
+   begin
+      for Step in 1 .. 40 loop
+         if not UR.Alive then
+            return False;
+         end if;
+         if Dist (UR.X, UR.Y, TX, TY) <= Stop then
+            return True;
+         end if;
+         exit when UR.Moves <= 0;
+         declare
+            Best_D : Natural := Dist (UR.X, UR.Y, TX, TY);
+            BX, BY : Integer := -1;
+         begin
+            for D in 1 .. 8 loop
+               declare
+                  NX : constant Integer := Wrap_X (UR.X + Dir_DX (D));
+                  NY : constant Integer := UR.Y + Dir_DY (D);
+                  O  : Player_Id;
+               begin
+                  if On_Map (NY) then
+                     O := Tile_Owner (NX, NY);
+                     if (O = No_Player or else O = P)
+                       and then Dist (NX, NY, TX, TY) < Best_D
+                     then
+                        Best_D := Dist (NX, NY, TX, TY);
+                        BX := NX;
+                        BY := NY;
+                     end if;
+                  end if;
+               end;
+            end loop;
+            exit when BX < 0;
+            exit when Move (U, BX, BY) /= Moved;
+         end;
+      end loop;
+      return UR.Alive and then Dist (UR.X, UR.Y, TX, TY) <= Stop;
+   end Fly;
+
+   procedure Return_To_Base (U : Unit_Id) is
+      UR : Unit_Rec renames G.Units (U);
+      C  : constant City_Id := Nearest_City (UR.Owner, UR.X, UR.Y);
+   begin
+      if C /= No_City and then not At_Base (U) then
+         if Fly (U, G.Cities (C).X, G.Cities (C).Y, 0) then
+            UR.Order := Sentry;
+         end if;
+      end if;
+   end Return_To_Base;
+
+   procedure Nuke_AI (U : Unit_Id) is
+      UR     : Unit_Rec renames G.Units (U);
+      P      : constant Player_Index := UR.Owner;
+      Reach  : constant Integer := Full_Moves (U) / 3 - 1;
+      Best   : City_Id := No_City;
+      Best_V : Integer := 0;
+   begin
+      if not At_Base (U) then
+         Return_To_Base (U);
+         return;
+      end if;
+      for C in City_Index loop
+         declare
+            CR : City_Rec renames G.Cities (C);
+         begin
+            if CR.Alive and then CR.Owner /= P
+              and then CR.Owner /= Barbarian
+              and then At_War (P, CR.Owner)
+              and then CR.Size >= 6
+              and then Dist (UR.X, UR.Y, CR.X, CR.Y) <= Reach
+              and then SDI_Protects (P, CR.X, CR.Y) = No_City
+              and then CR.Size * 10 - Dist (UR.X, UR.Y, CR.X, CR.Y) > Best_V
+            then
+               Best_V := CR.Size * 10 - Dist (UR.X, UR.Y, CR.X, CR.Y);
+               Best := C;
+            end if;
+         end;
+      end loop;
+      if Best = No_City then
+         UR.Moves := 0;
+         return;
+      end if;
+      if Fly (U, G.Cities (Best).X, G.Cities (Best).Y, 1)
+        and then UR.Alive
+      then
+         declare
+            R : constant Move_Result :=
+              Move (U, G.Cities (Best).X, G.Cities (Best).Y);
+            pragma Unreferenced (R);
+         begin
+            null;
+         end;
+      end if;
+      if G.Units (U).Alive then
+         Return_To_Base (U);
+      end if;
+   end Nuke_AI;
+
+   procedure Air_AI (U : Unit_Id) is
+      UR     : Unit_Rec renames G.Units (U);
+      P      : constant Player_Index := UR.Owner;
+      Reach  : constant Integer := (Full_Moves (U) / 3 - 1) / 2;
+      Best_X, Best_Y : Integer := -1;
+      Best_V : Float := 0.0;
+   begin
+      UR.Order := No_Order;
+      if UR.Kind = Nuclear then
+         Nuke_AI (U);
+         return;
+      end if;
+      if not At_Base (U) then
+         Return_To_Base (U);
+         return;
+      end if;
+      if UR.HP < Max_HP (UR.Kind) / 2 then
+         UR.Moves := 0;   --  repair first
+         return;
+      end if;
+      for DY in -Reach .. Reach loop
+         for DX in -Reach .. Reach loop
+            declare
+               X : constant Integer := Wrap_X (UR.X + DX);
+               Y : constant Integer := UR.Y + DY;
+            begin
+               if On_Map (Y) and then G.Map (X, Y).Units /= No_Unit
+                 and then G.Units (G.Map (X, Y).Units).Owner /= P
+                 and then At_War (P, G.Units (G.Map (X, Y).Units).Owner)
+                 and then Can_Attack_Tile (U, X, Y)
+               then
+                  declare
+                     D : constant Unit_Id := Best_Defender (X, Y, U);
+                     W : constant Float := Win_Chance (U, D);
+                     V : constant Float :=
+                       W * Float (Unit_Table (G.Units (D).Kind).Cost
+                                  * Units_On (X, Y));
+                  begin
+                     if W >= 0.65 and then V > Best_V then
+                        Best_V := V;
+                        Best_X := X;
+                        Best_Y := Y;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end loop;
+      if Best_X < 0 then
+         UR.Moves := 0;
+         return;
+      end if;
+      if Fly (U, Best_X, Best_Y, 1) and then UR.Alive and then UR.Moves > 0
+      then
+         declare
+            R : constant Move_Result := Move (U, Best_X, Best_Y);
+            pragma Unreferenced (R);
+         begin
+            null;
+         end;
+      end if;
+      if G.Units (U).Alive then
+         Return_To_Base (U);
+      end if;
+   end Air_AI;
+
+   ------------------------------------------------------------------
    procedure Play_Turn (P : Player_Index) is
       PR : Player_Rec renames G.Players (P);
    begin
@@ -2335,6 +2568,8 @@ package body AI is
             end if;
             if G.Units (U).Kind = Settlers then
                Settler_AI (U);
+            elsif Is_Air (U) then
+               Air_AI (U);
             elsif G.Units (U).Carried_By /= No_Unit then
                null;   --  passengers wait for their ship
             elsif Is_Ship (U) then

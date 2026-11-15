@@ -16,7 +16,9 @@ procedure Sim_Main is
    Flight_Seen : Boolean := False;
    procedure Report is
    begin
-      Put_Line ("== Turn" & G.Turn'Image & " (" & Year_String (G.Turn) & ")");
+      Put_Line ("== Turn" & G.Turn'Image & " (" & Year_String (G.Turn) & ")"
+        & " polluted" & Logic.Polluted_Tiles'Image & " warming" & G.Warming'Image
+        & " warmings" & G.Warmings'Image & " nukes" & G.Nukes_Used'Image);
       for P in 1 .. G.Num_Players loop
          if G.Players (P).Alive then
             Put_Line ("  " & Civ_Name (P) & ": cities" & City_Count (P)'Image
@@ -80,6 +82,7 @@ begin
          Logic.Check_Player (P);
       end loop;
       Game_Flow.Record_History;
+      Logic.End_Round;
       G.Turn := G.Turn + 1;
       if G.Turn mod 50 = 0 then
          Report;
@@ -133,6 +136,22 @@ begin
    Put_Line ("combat: attacks" & Logic.Stat_Attacks'Image & " won"
      & Logic.Stat_Attack_Wins'Image & " city captures" & Logic.Stat_Captures'Image
      & " war declarations" & Logic.Stat_Wars'Image);
+   declare
+      Air, Modern : Natural := 0;
+   begin
+      for U in Unit_Index loop
+         if G.Units (U).Alive then
+            if Is_Air (U) then Air := Air + 1; end if;
+            if G.Units (U).Kind in Armor | Mech_Inf | Battleship | Carrier then
+               Modern := Modern + 1;
+            end if;
+         end if;
+      end loop;
+      Put_Line ("modern: polluted" & Logic.Polluted_Tiles'Image & " warming" & G.Warming'Image
+        & " warmings" & G.Warmings'Image & " nukes" & G.Nukes_Used'Image
+        & " aircraft" & Air'Image & " armor/mech/ships" & Modern'Image
+        & " manhattan " & Boolean'Image (G.Wonders (Manhattan_Project) /= No_City));
+   end;
    Put ("missions:");
    for A in Logic.Spy_Action loop
       Put (" " & Logic.Spy_Action'Image (A) & Logic.Stat_Missions (A)'Image);

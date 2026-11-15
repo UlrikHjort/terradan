@@ -33,8 +33,8 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
   selectable focus (balanced/food/production/trade), food storage and
   growth, shields and unit upkeep, trade split into tax/luxury/science,
   corruption by distance to the palace, happiness and civil disorder.
-* 47 technologies, 24 unit types (land and sea, ships carry units),
-  15 city improvements and 10 wonders.
+* 58 technologies, 31 unit types (land, sea and air; ships carry units),
+  19 city improvements and 11 wonders.
 * Governments: Despotism, Monarchy, Republic, Democracy (+ Anarchy).
 * Combat in hit-point rounds with terrain, river, fortification,
   veteran, city walls and pikemen bonuses; stacks die together outside
@@ -68,6 +68,29 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
   and at least half happy citizens celebrate. Under Despotism or Monarchy
   they lose the tile penalty and gain +1 trade on trade tiles; under
   Republic or Democracy they grow by one each turn.
+* The modern age: Steel, The Corporation, Refining, Automobile, Mass
+  Production, Flight, Advanced Flight, Computers, Rocketry, Nuclear
+  Fission and Recycling bring Armor, Mech. Inf., Battleships, Carriers,
+  Fighters, Bombers and Nuclear missiles, plus Power Plants, Mass Transit,
+  Recycling Centers, SDI Defense and the Manhattan Project. Space Flight
+  now needs Computers and Rocketry.
+* Aircraft fly over any terrain, ignore zones of control and must end in
+  a city or on a carrier (Fighters the same turn, Bombers by the next) or
+  they are lost. Only Fighters can attack aircraft in flight, and they
+  defend twice as well against air attacks.
+* Nuclear weapons: once anyone has built the Manhattan Project, Nuclear
+  missiles can be built. A strike destroys every unit within one tile,
+  halves the city, leaves fallout and turns the whole world against the
+  attacker. An SDI Defense shoots down missiles aimed within 3 tiles.
+* Pollution: productive cities (shields over 20) and, with the later
+  industrial techs, big cities pollute nearby tiles, which then yield half.
+  Settlers clean it up (P). Mass Transit stops pollution from people,
+  Recycling Centers cut factory pollution by two thirds and Hoover Dam
+  halves it. The city screen shows the risk.
+* Global warming: when the world has more than 12 polluted tiles the
+  warming meter (shown in the side panel) rises; at 100% the climate
+  shifts: grassland turns to desert or swamp, forests to jungle, and
+  coasts are hit hardest.
 * Reports: cities, civilizations and wonders, a clickable technology
   tree, a history graph (score, techs, military, cities) and
   demographics rankings.
@@ -97,6 +120,7 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 | X | explore automatically |
 | G then click, or right-click | go to |
 | Space / W / N | skip / wait / next unit |
+| P | clean up pollution (Settlers) |
 | U / L | wake units on a ship / load onto a ship in a city |
 | E | caravan in a city: trade route or help wonder |
 | Shift+U | upgrade an obsolete unit (in a city) |
@@ -145,6 +169,9 @@ save/load round trips every 40 turns:
 
     obj/sim/human_main 400 7 ISLANDS NORMAL        # turns, seed, shape, size
     obj/sim/human_main 300 7 CONTINENTS NORMAL rich  # start with most techs
+
+`obj/sim/modern_main` runs scripted checks of the modern-age rules
+(pollution, warming, aircraft fuel, carriers, air combat, nukes and SDI).
 
 `render_test.gpr` renders the map (`render_main`) and all unit icons
 (`icons_main`) to PNGs without opening a window.

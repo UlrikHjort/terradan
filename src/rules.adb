@@ -83,6 +83,7 @@ package body Rules is
          when Build_Railroad   => return Info.Road_Turns + 3;
          when Build_Irrigation => return Info.Irr_Turns;
          when Build_Mine       => return Info.Mine_Turns;
+         when Clean_Up         => return 3;
          when others           => return 0;
       end case;
    end Work_Turns;
