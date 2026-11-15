@@ -153,6 +153,9 @@ package Civ_Types is
    type Worked_Array is array (1 .. Num_Radius) of Boolean;
    Max_Routes : constant := 3;
    type Route_Array is array (1 .. Max_Routes) of City_Id;
+   Max_Queue : constant := 6;
+   type Queue_Array is array (1 .. Max_Queue) of Production;
+   type Flag_Array is array (Player_Index) of Boolean;
    type Building_Set is array (Building_Kind) of Boolean;
 
    type City_Rec is record
@@ -174,6 +177,10 @@ package Civ_Types is
       Bought       : Boolean := False;
       Routes       : Route_Array := (others => No_City);
       Manual       : Boolean := False;   --  tiles chosen by the player
+      Queue        : Queue_Array;        --  what to build next
+      Queue_Len    : Natural := 0;
+      Celebrating  : Boolean := False;   --  "We Love the King Day"
+      Stolen       : Flag_Array := (others => False);  --  tech stolen by
    end record;
 
    type Tech_Set is array (Tech_Kind) of Boolean;

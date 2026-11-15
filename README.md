@@ -46,6 +46,12 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 * Planned go-to routes are drawn on the map with the number of turns;
   attacks with less than 50% odds ask for confirmation.
 * Click tiles in the city screen to choose where citizens work.
+* Build queues: line up to 6 items per city; the next one starts by
+  itself when production completes.
+* Celebrations ("We Love the King Day"): size 3+ cities with no unhappy
+  and at least half happy citizens celebrate. Under Despotism or Monarchy
+  they lose the tile penalty and gain +1 trade on trade tiles; under
+  Republic or Democracy they grow by one each turn.
 * Reports: cities, civilizations and wonders, a clickable technology
   tree, a history graph (score, techs, military, cities) and
   demographics rankings.

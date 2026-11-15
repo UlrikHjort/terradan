@@ -25,6 +25,11 @@ package body Logic is
       R    : Yield := Info.Base;
       Center : constant Boolean :=
         C /= No_City and then G.Cities (C).X = WX and then G.Cities (C).Y = Y;
+      --  celebrating cities under despotism/monarchy trade like republics
+      Celebrates : constant Boolean :=
+        C /= No_City and then G.Cities (C).Celebrating
+        and then P /= No_Player
+        and then G.Players (P).Gov in Despotism | Monarchy;
    begin
       if T.Special then
          R := R + Info.Bonus;
@@ -59,7 +64,7 @@ package body Logic is
          declare
             Gov : Gov_Info renames Gov_Table (G.Players (P).Gov);
          begin
-            if Gov.Tile_Penalty then
+            if Gov.Tile_Penalty and then not Celebrates then
                if R.Food > 2 then
                   R.Food := R.Food - 1;
                end if;
@@ -70,7 +75,7 @@ package body Logic is
                   R.Trade := R.Trade - 1;
                end if;
             end if;
-            if Gov.Trade_Bonus and then R.Trade > 0 then
+            if (Gov.Trade_Bonus or else Celebrates) and then R.Trade > 0 then
                R.Trade := R.Trade + 1;
             end if;
          end;
@@ -778,6 +783,47 @@ package body Logic is
       return Best;
    end Best_Defender_Kind;
 
+   procedure Queue_Add (C : City_Id; Pr : Production) is
+      CR : City_Rec renames G.Cities (C);
+   begin
+      if CR.Queue_Len < Max_Queue then
+         CR.Queue_Len := CR.Queue_Len + 1;
+         CR.Queue (CR.Queue_Len) := Pr;
+      end if;
+   end Queue_Add;
+
+   procedure Queue_Clear (C : City_Id) is
+   begin
+      G.Cities (C).Queue_Len := 0;
+   end Queue_Clear;
+
+   --  Start the next valid item from the queue; False if none.
+   function Next_From_Queue (C : City_Id) return Boolean is
+      CR : City_Rec renames G.Cities (C);
+      Pr : Production;
+   begin
+      while CR.Queue_Len > 0 loop
+         Pr := CR.Queue (1);
+         CR.Queue (1 .. CR.Queue_Len - 1) := CR.Queue (2 .. CR.Queue_Len);
+         CR.Queue_Len := CR.Queue_Len - 1;
+         if Valid_Production (C, Pr) then
+            CR.Prod := Pr;
+            CR.Needs_Choice := False;
+            Message (CR.Owner, City_Name (C) & " starts building "
+                     & Prod_Name (Pr) & ".");
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Next_From_Queue;
+
+   function Would_Celebrate (C : City_Id; S : City_Stats) return Boolean is
+   begin
+      return G.Cities (C).Size >= 3 and then S.Unhappy = 0
+        and then not S.Disorder
+        and then S.Happy * 2 >= G.Cities (C).Size;
+   end Would_Celebrate;
+
    procedure Complete_Production (C : City_Id) is
       CR   : City_Rec renames G.Cities (C);
       P    : constant Player_Index := CR.Owner;
@@ -789,9 +835,11 @@ package body Logic is
       if not Valid_Production (C, CR.Prod) then
          Message (P, City_Name (C) & " can no longer build "
                   & Prod_Name (CR.Prod) & ".");
-         CR.Prod := (Is_Unit => True, Unit => Best_Defender_Kind (C),
-                     Building => Barracks);
-         CR.Needs_Choice := True;
+         if not Next_From_Queue (C) then
+            CR.Prod := (Is_Unit => True, Unit => Best_Defender_Kind (C),
+                        Building => Barracks);
+            CR.Needs_Choice := True;
+         end if;
          return;
       end if;
       if CR.Prod.Is_Unit then
@@ -816,6 +864,9 @@ package body Logic is
                   Assign_Workers (C);
                end if;
                Message (P, City_Name (C) & " builds " & Unit_Name (U) & ".");
+               if CR.Queue_Len > 0 and then Next_From_Queue (C) then
+                  null;   --  units repeat only when the queue is empty
+               end if;
             end if;
          end;
       else
@@ -862,10 +913,10 @@ package body Logic is
                     and then not G.Cities (O).Prod.Is_Unit
                     and then G.Cities (O).Prod.Building = B
                   then
-                     G.Cities (O).Needs_Choice := True;
                      G.Cities (O).Prod :=
                        (Is_Unit => True, Unit => Best_Defender_Kind (O),
                         Building => Barracks);
+                     G.Cities (O).Needs_Choice := not Next_From_Queue (O);
                      Message (G.Cities (O).Owner, City_Name (O)
                               & " can no longer build "
                               & Img (Building_Table (B).Name) & ".");
@@ -875,9 +926,9 @@ package body Logic is
                Message (P, City_Name (C) & " completes "
                         & Img (Building_Table (B).Name) & ".");
             end if;
-            CR.Needs_Choice := True;
             CR.Prod := (Is_Unit => True, Unit => Best_Defender_Kind (C),
                         Building => Barracks);
+            CR.Needs_Choice := not Next_From_Queue (C);
          end;
       end if;
    end Complete_Production;
@@ -901,9 +952,30 @@ package body Logic is
       end if;
       CR.Disorder := S.Disorder;
 
+      --  celebrations ("We Love the King Day")
+      declare
+         Now : constant Boolean := Would_Celebrate (C, S);
+      begin
+         if Now and then not CR.Celebrating then
+            Message (P, "The people of " & City_Name (C)
+                     & " celebrate 'We Love the King Day'!");
+         elsif CR.Celebrating and then not Now then
+            Message (P, "The celebration in " & City_Name (C) & " is over.");
+         end if;
+         CR.Celebrating := Now;
+      end;
+
       --  food
       CR.Food := CR.Food + S.Food_Surplus;
-      if CR.Food >= Food_Box (CR.Size) then
+      if CR.Celebrating and then PR.Gov in Republic | Democracy
+        and then S.Food_Surplus >= 1 and then CR.Size < Max_Size (C)
+      then
+         --  rapture growth
+         CR.Size := CR.Size + 1;
+         CR.Food := Integer'Min (CR.Food, Food_Box (CR.Size));
+         Message (P, City_Name (C) & " grows during the celebration.");
+         Assign_Workers (C);
+      elsif CR.Food >= Food_Box (CR.Size) then
          if CR.Size < Max_Size (C) then
             CR.Size := CR.Size + 1;
             if Has_Building (C, Granary) then

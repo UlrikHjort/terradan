@@ -62,6 +62,12 @@ package Logic is
    function Turns_To_Grow (C : City_Id) return Integer;
    procedure Set_Production (C : City_Id; Pr : Production);
 
+   --  Build queue: items start automatically when production completes.
+   procedure Queue_Add (C : City_Id; Pr : Production);
+   procedure Queue_Clear (C : City_Id);
+   --  Celebration ("We Love the King Day") status for the next turn.
+   function Would_Celebrate (C : City_Id; S : City_Stats) return Boolean;
+
    ------------------------------------------------------------------
    --  Science and government
    ------------------------------------------------------------------

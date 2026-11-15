@@ -300,6 +300,8 @@ package body UI_Dialogs is
    Units_Label : Gtk_Label;
    Buy_Button  : Gtk_Button;
    Prod_Combo  : Gtk_Combo_Box_Text;
+   Queue_Combo : Gtk_Combo_Box_Text;
+   Queue_Label : Gtk_Label;
    Focus_Combo : Gtk_Combo_Box_Text;
    City_Map    : Gtk_Drawing_Area;
    Updating    : Boolean := False;
@@ -377,7 +379,25 @@ package body UI_Dialogs is
       Prod_Label.Set_Markup
         ("<b>Producing:</b> " & Prod_Name (CR.Prod) & "   "
          & Img (CR.Shields) & "/" & Img (Cost) & " shields, "
-         & Turns_Text (Turns_To_Complete (C)));
+         & Turns_Text (Turns_To_Complete (C))
+         & (if CR.Celebrating then
+              NL & "<span foreground='#c08000'><b>Celebrating"
+              & " We Love the King Day!</b></span>"
+            elsif Would_Celebrate (C, S) then
+              NL & "<i>The people will celebrate next turn.</i>"
+            else ""));
+      declare
+         Q : Unbounded_String;
+      begin
+         for I in 1 .. CR.Queue_Len loop
+            Append (Q, (if I > 1 then ", " else "") & Img (I) & ". "
+                    & Prod_Name (CR.Queue (I)));
+         end loop;
+         Queue_Label.Set_Markup
+           ("<b>Then:</b> " & (if CR.Queue_Len = 0
+                               then "<i>(queue empty)</i>"
+                               else To_String (Q)));
+      end;
       if BC > 0 then
          Buy_Button.Set_Label ("Buy for " & Img (BC) & " gold");
       else
@@ -554,6 +574,23 @@ package body UI_Dialogs is
       Refresh_City;
    end Focus_Changed;
 
+   procedure Queue_Add_Clicked (Self : access Gtk_Button_Record'Class) is
+      pragma Unreferenced (Self);
+      I : constant Integer := Integer (Queue_Combo.Get_Active) + 1;
+   begin
+      if I >= 1 and then I <= Num_Choices then
+         Queue_Add (Cur_City, Choices (I));
+         Refresh_City;
+      end if;
+   end Queue_Add_Clicked;
+
+   procedure Queue_Clear_Clicked (Self : access Gtk_Button_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      Queue_Clear (Cur_City);
+      Refresh_City;
+   end Queue_Clear_Clicked;
+
    procedure Buy_Clicked (Self : access Gtk_Button_Record'Class) is
       pragma Unreferenced (Self);
       C    : constant City_Id := Cur_City;
@@ -626,6 +663,25 @@ package body UI_Dialogs is
       Gtk_New (Buy_Button, "Buy");
       Row.Pack_Start (Buy_Button, False, False, 0);
 
+      Gtk_New_Hbox (Row, False, 6);
+      Box.Pack_Start (Row, False, False, 2);
+      Row.Pack_Start (Make_Label ("Queue:"), False, False, 0);
+      Gtk_New (Queue_Combo);
+      Row.Pack_Start (Queue_Combo, True, True, 0);
+      declare
+         Add_B, Clear_B : Gtk_Button;
+      begin
+         Gtk_New (Add_B, "Add to queue");
+         Add_B.On_Clicked (Queue_Add_Clicked'Access);
+         Row.Pack_Start (Add_B, False, False, 0);
+         Gtk_New (Clear_B, "Clear");
+         Clear_B.On_Clicked (Queue_Clear_Clicked'Access);
+         Row.Pack_Start (Clear_B, False, False, 0);
+      end;
+      Queue_Label := Make_Label ("", Markup => True);
+      Queue_Label.Set_Size_Request (600, -1);
+      Box.Pack_Start (Queue_Label, False, False, 2);
+
       Bld_Label := Make_Label ("", Markup => True);
       Bld_Label.Set_Size_Request (600, -1);
       Box.Pack_Start (Bld_Label, False, False, 4);
@@ -672,6 +728,7 @@ package body UI_Dialogs is
               (Prod_Name (Pr) & " (" & Img (Cost) & ", "
                & Turns_Text (Integer'Max (T, (if T < 0 then -1 else 1)))
                & ")" & Extra);
+            Queue_Combo.Append_Text (Prod_Name (Pr) & " (" & Img (Cost) & ")");
             if Pr = CR.Prod then
                Active := I - 1;
             end if;
@@ -680,6 +737,7 @@ package body UI_Dialogs is
       if Active >= 0 then
          Prod_Combo.Set_Active (Gint (Active));
       end if;
+      Queue_Combo.Set_Active (0);
       Focus_Combo.Set_Active (Gint (Focus_Kind'Pos (CR.Focus)));
       Updating := False;
       Prod_Combo.On_Changed (Prod_Changed'Access);

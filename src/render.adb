@@ -419,6 +419,13 @@ package body Render is
               2.0 * Pi);
          Fill (Cr);
       end if;
+      if Cty.Celebrating then
+         Set_RGB (Cr, 1.0, 0.8, 0.0);
+         Set_Line_Width (Cr, 2.0);
+         Rectangle (Cr, Px + I - 2.0, Py + I - 2.0, Ts - 2.0 * I + 4.0,
+                    Ts - 2.0 * I + 4.0);
+         Stroke (Cr);
+      end if;
       if Cty.Disorder then
          Set_RGB (Cr, 1.0, 0.0, 0.0);
          Set_Line_Width (Cr, 2.0);

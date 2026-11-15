@@ -43,7 +43,8 @@ procedure Human_Main is
    type Action is
      (Found, Work, Moved_A, Attacked, Wars, Gotos, Explores, Upgrades,
       Loads, Routes, Wonders_Helped, Productions, Buys, Tiles, Revolutions,
-      Trades, Gifts, Tributes, Ceasefires, Peaces, Saves, Questions);
+      Trades, Gifts, Tributes, Ceasefires, Peaces, Saves, Questions,
+      Queued, Celebrations);
    Count : array (Action) of Natural := (others => 0);
 
    ------------------------------------------------------------------
@@ -497,6 +498,26 @@ procedure Human_Main is
                end if;
             end;
          end loop;
+      end if;
+      if Pct (5) then
+         for Try in 1 .. 3 loop
+            declare
+               Pr : constant Production :=
+                 (Is_Unit => False, Unit => Warriors,
+                  Building => Building_Kind'Val
+                    (Roll (Building_Kind'Pos (Building_Kind'Last) + 1)));
+            begin
+               if Valid_Production (C, Pr) then
+                  Queue_Add (C, Pr);
+                  Count (Queued) := Count (Queued) + 1;
+               end if;
+            end;
+         end loop;
+      elsif Pct (2) then
+         Queue_Clear (C);
+      end if;
+      if CR.Celebrating then
+         Count (Celebrations) := Count (Celebrations) + 1;
       end if;
       if Pct (8) and then Buy (C) then
          Count (Buys) := Count (Buys) + 1;
