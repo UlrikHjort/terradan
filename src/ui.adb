@@ -1264,6 +1264,12 @@ package body UI is
          UI_Dialogs.Research_Dialog;
       elsif What = "civs" then
          UI_Dialogs.Civ_Report;
+      elsif What = "tree" then
+         UI_Dialogs.Tech_Tree_Dialog;
+      elsif What = "history" then
+         UI_Dialogs.History_Dialog;
+      elsif What = "demo" then
+         UI_Dialogs.Demographics_Dialog;
       end if;
       return False;
    end Test_Dialog_Tick;
@@ -1427,6 +1433,30 @@ package body UI is
       end if;
    end M_Civs;
 
+   procedure M_Tree (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      if Game_Ready then
+         UI_Dialogs.Tech_Tree_Dialog;
+      end if;
+   end M_Tree;
+
+   procedure M_History (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      if Game_Ready then
+         UI_Dialogs.History_Dialog;
+      end if;
+   end M_History;
+
+   procedure M_Demographics (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      if Game_Ready then
+         UI_Dialogs.Demographics_Dialog;
+      end if;
+   end M_Demographics;
+
    procedure M_Help (Self : access Gtk_Menu_Item_Record'Class) is
       pragma Unreferenced (Self);
    begin
@@ -1558,6 +1588,9 @@ package body UI is
       Menu := Add_Menu (Bar, "_Reports");
       Add_Item (Menu, "_Cities", M_Cities'Access);
       Add_Item (Menu, "C_ivilizations and wonders", M_Civs'Access);
+      Add_Item (Menu, "_Technology tree", M_Tree'Access);
+      Add_Item (Menu, "_History", M_History'Access);
+      Add_Item (Menu, "_Demographics", M_Demographics'Access);
       Menu := Add_Menu (Bar, "_Help");
       Add_Item (Menu, "_Keys and tips", M_Help'Access);
 
@@ -1637,6 +1670,7 @@ package body UI is
                   exit;
                end if;
             end loop;
+            Logic.Ask_Human := null;      --  no questions while fast-forwarding
             for T in 1 .. 60 loop
                for U in Unit_Index loop
                   if G.Units (U).Alive and then G.Units (U).Owner = Human
@@ -1656,6 +1690,7 @@ package body UI is
                end if;
             end loop;
             Pending.Clear;
+            Logic.Ask_Human := Ask_CB'Access;
             Timer := Glib.Main.Timeout_Add (800, Test_Dialog_Tick'Access);
          end if;
          Start_Human_Turn;

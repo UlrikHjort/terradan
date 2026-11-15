@@ -211,6 +211,12 @@ package Civ_Types is
    type Player_Array is array (Player_Index) of Player_Rec;
    type Wonder_Array is array (Wonder_Kind) of City_Id;
 
+   --  Per-turn statistics for the history graph.
+   History_Turns : constant := 401;
+   type Metric_Kind is (Score_M, Techs_M, Military_M, Cities_M);
+   type History_Array is
+     array (0 .. History_Turns - 1, Player_Index, Metric_Kind) of Natural;
+
    type Game_State is record
       Map         : Map_Array;
       Units       : Unit_Array;
@@ -226,6 +232,7 @@ package Civ_Types is
       Height      : Integer := 50;
       Barbarians  : Boolean := True;
       Space_Winner : Player_Id := No_Player;
+      History     : History_Array := (others => (others => (others => 0)));
    end record;
 
 end Civ_Types;

@@ -2,6 +2,9 @@
 
 package Game_Flow is
 
+   --  Store this turn's statistics for the history graph.
+   procedure Record_History;
+
    --  Runs all computer players and starts the next human turn.
    procedure End_Human_Turn;
 

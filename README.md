@@ -46,6 +46,9 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 * Planned go-to routes are drawn on the map with the number of turns;
   attacks with less than 50% odds ask for confirmation.
 * Click tiles in the city screen to choose where citizens work.
+* Reports: cities, civilizations and wonders, a clickable technology
+  tree, a history graph (score, techs, military, cities) and
+  demographics rankings.
 * Obsolete units can be upgraded for gold in a city (Shift+U).
 * Synthesized sound effects (needs `paplay`, `pw-play` or `aplay`;
   toggle under Game menu) and simple unit pictograms.

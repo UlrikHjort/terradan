@@ -9,7 +9,7 @@ with Barbarians;
 
 package body Game_Flow is
 
-   Magic : constant Integer := 16#71F0_0003#;
+   Magic : constant Integer := 16#71F0_0004#;
 
    function Save_Dir return String is
       use Ada.Environment_Variables;
@@ -64,8 +64,24 @@ package body Game_Flow is
       return Playing;
    end Status;
 
+   procedure Record_History is
+   begin
+      if G.Turn >= History_Turns then
+         return;
+      end if;
+      for P in Player_Index loop
+         if G.Players (P).Alive then
+            G.History (G.Turn, P, Score_M)    := Logic.Score (P);
+            G.History (G.Turn, P, Techs_M)    := Known_Count (P);
+            G.History (G.Turn, P, Military_M) := Logic.Strength (P);
+            G.History (G.Turn, P, Cities_M)   := City_Count (P);
+         end if;
+      end loop;
+   end Record_History;
+
    procedure End_Human_Turn is
    begin
+      Record_History;
       if G.Game_Over then
          return;
       end if;

@@ -8,6 +8,7 @@ with Logic;
 with AI;
 with Setup;
 with Barbarians;
+with Game_Flow;
 
 procedure Sim_Main is
    Turns : Natural := 300;
@@ -78,6 +79,7 @@ begin
       for P in 1 .. G.Num_Players loop
          Logic.Check_Player (P);
       end loop;
+      Game_Flow.Record_History;
       G.Turn := G.Turn + 1;
       if G.Turn mod 50 = 0 then
          Report;

@@ -14,6 +14,7 @@ with Gtk.File_Chooser;
 with Gtk.File_Chooser_Dialog; use Gtk.File_Chooser_Dialog;
 with Gtk.File_Filter; use Gtk.File_Filter;
 with Gtk.Frame; use Gtk.Frame;
+with Gtk.Grid; use Gtk.Grid;
 with Game_Flow;
 with Gtk.Label; use Gtk.Label;
 with Gtk.Message_Dialog; use Gtk.Message_Dialog;
@@ -1440,5 +1441,533 @@ package body UI_Dialogs is
       R := D.Run;
       D.Destroy;
    end Help_Dialog;
+
+   ------------------------------------------------------------------
+   --  Technology tree
+   ------------------------------------------------------------------
+   Box_W : constant := 150;
+   Box_H : constant := 30;
+   Gap_X : constant := 46;
+   Gap_Y : constant := 10;
+   type Tech_Pos is record
+      Col, Row : Natural := 0;
+   end record;
+   Tech_Layout : array (Real_Tech) of Tech_Pos;
+   Tree_Cols, Tree_Rows : Natural := 0;
+   Tree_Area  : Gtk_Drawing_Area;
+   Tree_Info  : Gtk_Label;
+   Tree_Hover : Tech_Kind := No_Tech;
+
+   function Depth (T : Tech_Kind) return Natural is
+   begin
+      if T = No_Tech then
+         return 0;
+      end if;
+      declare
+         R1 : constant Tech_Kind := Tech_Table (T).Req1;
+         R2 : constant Tech_Kind := Tech_Table (T).Req2;
+         D  : Natural := 0;
+      begin
+         if R1 /= No_Tech then
+            D := Natural'Max (D, 1 + Depth (R1));
+         end if;
+         if R2 /= No_Tech then
+            D := Natural'Max (D, 1 + Depth (R2));
+         end if;
+         return D;
+      end;
+   end Depth;
+
+   procedure Layout_Tree is
+      Rows : array (0 .. 30) of Natural := (others => 0);
+   begin
+      Tree_Cols := 0;
+      Tree_Rows := 0;
+      for T in Real_Tech loop
+         declare
+            D : constant Natural := Depth (T);
+         begin
+            Tech_Layout (T) := (Col => D, Row => Rows (D));
+            Rows (D) := Rows (D) + 1;
+            Tree_Cols := Natural'Max (Tree_Cols, D + 1);
+            Tree_Rows := Natural'Max (Tree_Rows, Rows (D));
+         end;
+      end loop;
+   end Layout_Tree;
+
+   function Box_X (T : Tech_Kind) return Gdouble is
+     (Gdouble (10 + Tech_Layout (T).Col * (Box_W + Gap_X)));
+   function Box_Y (T : Tech_Kind) return Gdouble is
+     (Gdouble (10 + Tech_Layout (T).Row * (Box_H + Gap_Y)));
+
+   function Tech_At (X, Y : Gdouble) return Tech_Kind is
+   begin
+      for T in Real_Tech loop
+         if X >= Box_X (T) and then X <= Box_X (T) + Gdouble (Box_W)
+           and then Y >= Box_Y (T) and then Y <= Box_Y (T) + Gdouble (Box_H)
+         then
+            return T;
+         end if;
+      end loop;
+      return No_Tech;
+   end Tech_At;
+
+   function Tree_Draw
+     (Self : access Gtk_Widget_Record'Class; Cr : Cairo.Cairo_Context)
+      return Boolean
+   is
+      pragma Unreferenced (Self);
+      use Cairo;
+      PR : Player_Rec renames G.Players (Human);
+   begin
+      Render.Set_RGB (Cr, 0.12, 0.13, 0.16);
+      Paint (Cr);
+      --  links
+      for T in Real_Tech loop
+         declare
+            procedure Link (R : Tech_Kind) is
+               X1, Y1, X2, Y2 : Gdouble;
+            begin
+               if R = No_Tech then
+                  return;
+               end if;
+               X1 := Box_X (R) + Gdouble (Box_W);
+               Y1 := Box_Y (R) + Gdouble (Box_H) / 2.0;
+               X2 := Box_X (T);
+               Y2 := Box_Y (T) + Gdouble (Box_H) / 2.0;
+               if T = Tree_Hover or else R = Tree_Hover then
+                  Render.Set_RGB (Cr, 1.0, 0.85, 0.2);
+                  Set_Line_Width (Cr, 2.5);
+               elsif Has_Tech (Human, R) then
+                  Render.Set_RGB (Cr, 0.45, 0.65, 0.45);
+                  Set_Line_Width (Cr, 1.2);
+               else
+                  Render.Set_RGB (Cr, 0.4, 0.4, 0.45);
+                  Set_Line_Width (Cr, 1.0);
+               end if;
+               Move_To (Cr, X1, Y1);
+               Curve_To (Cr, X1 + Gdouble (Gap_X) / 2.0, Y1,
+                         X2 - Gdouble (Gap_X) / 2.0, Y2, X2, Y2);
+               Stroke (Cr);
+            end Link;
+         begin
+            Link (Tech_Table (T).Req1);
+            Link (Tech_Table (T).Req2);
+         end;
+      end loop;
+      --  boxes
+      Select_Font_Face (Cr, "Sans", Cairo_Font_Slant_Normal,
+                        Cairo_Font_Weight_Bold);
+      Set_Font_Size (Cr, 11.0);
+      for T in Real_Tech loop
+         declare
+            X : constant Gdouble := Box_X (T);
+            Y : constant Gdouble := Box_Y (T);
+         begin
+            if Has_Tech (Human, T) then
+               Render.Set_RGB (Cr, 0.25, 0.55, 0.25);
+            elsif T = PR.Researching then
+               Render.Set_RGB (Cr, 0.85, 0.55, 0.1);
+            elsif Can_Research (Human, T) then
+               Render.Set_RGB (Cr, 0.75, 0.70, 0.25);
+            else
+               Render.Set_RGB (Cr, 0.30, 0.31, 0.35);
+            end if;
+            Rectangle (Cr, X, Y, Gdouble (Box_W), Gdouble (Box_H));
+            Fill_Preserve (Cr);
+            if T = Tree_Hover then
+               Render.Set_RGB (Cr, 1.0, 0.9, 0.3);
+               Set_Line_Width (Cr, 2.5);
+            else
+               Render.Set_RGB (Cr, 0.0, 0.0, 0.0);
+               Set_Line_Width (Cr, 1.0);
+            end if;
+            Stroke (Cr);
+            if Has_Tech (Human, T) or else Can_Research (Human, T)
+              or else T = PR.Researching
+            then
+               Render.Set_RGB (Cr, 0.0, 0.0, 0.0);
+            else
+               Render.Set_RGB (Cr, 0.75, 0.75, 0.78);
+            end if;
+            Render.Text_Centered (Cr, X + Gdouble (Box_W) / 2.0,
+                                  Y + Gdouble (Box_H) / 2.0,
+                                  Img (Tech_Table (T).Name));
+         end;
+      end loop;
+      return True;
+   end Tree_Draw;
+
+   procedure Tree_Describe (T : Tech_Kind) is
+      PR : Player_Rec renames G.Players (Human);
+   begin
+      if T = No_Tech then
+         Tree_Info.Set_Markup
+           ("<b>Green</b>: known.  <b>Yellow</b>: can be researched now "
+            & "(click to choose).  <b>Orange</b>: current research.  "
+            & "Researching: " & (if PR.Researching = No_Tech then "nothing"
+                                 else Img (Tech_Table (PR.Researching).Name)));
+         return;
+      end if;
+      Tree_Info.Set_Text
+        (Img (Tech_Table (T).Name)
+         & (if Has_Tech (Human, T) then " (known)"
+            elsif Can_Research (Human, T) then " (click to research)"
+            else "")
+         & ". Requires: "
+         & (if Tech_Table (T).Req1 = No_Tech then "nothing"
+            else Img (Tech_Table (Tech_Table (T).Req1).Name))
+         & (if Tech_Table (T).Req2 = No_Tech then ""
+            else " and " & Img (Tech_Table (Tech_Table (T).Req2).Name))
+         & ". Allows: " & Enables (T) & ".");
+   end Tree_Describe;
+
+   function Tree_Motion
+     (Self : access Gtk_Widget_Record'Class;
+      Event : Gdk.Event.Gdk_Event_Motion) return Boolean
+   is
+      pragma Unreferenced (Self);
+      T : constant Tech_Kind := Tech_At (Event.X, Event.Y);
+   begin
+      if T /= Tree_Hover then
+         Tree_Hover := T;
+         Tree_Describe (T);
+         Tree_Area.Queue_Draw;
+      end if;
+      return True;
+   end Tree_Motion;
+
+   function Tree_Click
+     (Self : access Gtk_Widget_Record'Class;
+      Event : Gdk.Event.Gdk_Event_Button) return Boolean
+   is
+      pragma Unreferenced (Self);
+      T : constant Tech_Kind := Tech_At (Event.X, Event.Y);
+   begin
+      if T /= No_Tech and then Can_Research (Human, T) then
+         G.Players (Human).Researching := T;
+         Tree_Describe (No_Tech);
+         Tree_Area.Queue_Draw;
+         Changed;
+      end if;
+      return True;
+   end Tree_Click;
+
+   procedure Tech_Tree_Dialog is
+      D  : constant Gtk_Dialog := New_Dialog ("Technology Tree");
+      SW : Gtk_Scrolled_Window;
+      R  : Gtk_Response_Type;
+      pragma Unreferenced (R);
+   begin
+      Layout_Tree;
+      D.Set_Default_Size (1100, 640);
+      Tree_Info := Make_Label ("", Markup => True);
+      Tree_Info.Set_Size_Request (1000, 40);
+      D.Get_Content_Area.Pack_Start (Tree_Info, False, False, 4);
+      Gtk_New (SW);
+      SW.Set_Policy (Policy_Automatic, Policy_Automatic);
+      D.Get_Content_Area.Pack_Start (SW, True, True, 0);
+      Gtk_New (Tree_Area);
+      Tree_Area.Set_Size_Request
+        (Gint (20 + Tree_Cols * (Box_W + Gap_X)),
+         Gint (20 + Tree_Rows * (Box_H + Gap_Y)));
+      declare
+         use type Gdk.Event.Gdk_Event_Mask;
+      begin
+         Tree_Area.Add_Events (Gdk.Event.Button_Press_Mask
+                               or Gdk.Event.Pointer_Motion_Mask);
+      end;
+      Tree_Area.On_Draw (Tree_Draw'Access);
+      Tree_Area.On_Motion_Notify_Event (Tree_Motion'Access);
+      Tree_Area.On_Button_Press_Event (Tree_Click'Access);
+      SW.Add (Tree_Area);
+      Tree_Hover := No_Tech;
+      Tree_Describe (No_Tech);
+      Add_Close (D);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+   end Tech_Tree_Dialog;
+
+   ------------------------------------------------------------------
+   --  History graph
+   ------------------------------------------------------------------
+   Hist_Area   : Gtk_Drawing_Area;
+   Hist_Combo  : Gtk_Combo_Box_Text;
+   Hist_Metric : Metric_Kind := Score_M;
+
+   function Shown (P : Player_Index) return Boolean is
+     (P = Human
+      or else (P <= G.Num_Players
+               and then G.Players (Human).Relations (P) /= No_Contact));
+
+   function Hist_Draw
+     (Self : access Gtk_Widget_Record'Class; Cr : Cairo.Cairo_Context)
+      return Boolean
+   is
+      pragma Unreferenced (Self);
+      use Cairo;
+      W     : constant Gdouble := Gdouble (Hist_Area.Get_Allocated_Width);
+      H     : constant Gdouble := Gdouble (Hist_Area.Get_Allocated_Height);
+      Left  : constant Gdouble := 50.0;
+      Right : constant Gdouble := 130.0;
+      Top   : constant Gdouble := 15.0;
+      Bot   : constant Gdouble := 30.0;
+      Last  : constant Natural := Natural'Min (G.Turn, History_Turns - 1);
+      Max_V : Natural := 1;
+      Legend_Y : Gdouble := Top + 10.0;
+
+      function PX (T : Natural) return Gdouble is
+        (Left + (W - Left - Right) * Gdouble (T)
+                / Gdouble (Natural'Max (1, Last)));
+      function PY (V : Natural) return Gdouble is
+        (H - Bot - (H - Top - Bot) * Gdouble (V) / Gdouble (Max_V));
+   begin
+      Render.Set_RGB (Cr, 0.10, 0.11, 0.14);
+      Paint (Cr);
+      for T in 0 .. Last loop
+         for P in Player_Index loop
+            if Shown (P) then
+               Max_V := Natural'Max (Max_V, G.History (T, P, Hist_Metric));
+            end if;
+         end loop;
+      end loop;
+      --  grid and axes
+      Select_Font_Face (Cr, "Sans", Cairo_Font_Slant_Normal,
+                        Cairo_Font_Weight_Normal);
+      Set_Font_Size (Cr, 10.0);
+      for I in 0 .. 4 loop
+         declare
+            V : constant Natural := Max_V * I / 4;
+         begin
+            Render.Set_RGB (Cr, 0.25, 0.26, 0.3);
+            Set_Line_Width (Cr, 1.0);
+            Move_To (Cr, Left, PY (V));
+            Line_To (Cr, W - Right, PY (V));
+            Stroke (Cr);
+            Render.Set_RGB (Cr, 0.7, 0.7, 0.75);
+            Render.Text_Centered (Cr, Left - 22.0, PY (V), Img (V));
+         end;
+      end loop;
+      for I in 0 .. 4 loop
+         declare
+            T : constant Natural := Last * I / 4;
+         begin
+            Render.Set_RGB (Cr, 0.7, 0.7, 0.75);
+            Render.Text_Centered (Cr, PX (T), H - Bot + 14.0,
+                                  Year_String (T));
+         end;
+      end loop;
+      --  one line per civilization
+      for P in Player_Index loop
+         if Shown (P) then
+            Render.Set_Player_Color (Cr, P);
+            Set_Line_Width (Cr, (if P = Human then 3.0 else 1.8));
+            Move_To (Cr, PX (0), PY (G.History (0, P, Hist_Metric)));
+            for T in 1 .. Last loop
+               Line_To (Cr, PX (T), PY (G.History (T, P, Hist_Metric)));
+            end loop;
+            Stroke (Cr);
+            Rectangle (Cr, W - Right + 12.0, Legend_Y - 5.0, 12.0, 10.0);
+            Cairo.Fill (Cr);
+            Render.Set_RGB (Cr, 0.9, 0.9, 0.92);
+            Move_To (Cr, W - Right + 30.0, Legend_Y + 4.0);
+            Show_Text (Cr, Civ_Name (P)
+                       & (if G.Players (P).Alive then "" else " (gone)"));
+            Legend_Y := Legend_Y + 18.0;
+         end if;
+      end loop;
+      return True;
+   end Hist_Draw;
+
+   procedure Hist_Changed
+     (Self : access Gtk.Combo_Box.Gtk_Combo_Box_Record'Class)
+   is
+      pragma Unreferenced (Self);
+   begin
+      if Hist_Combo.Get_Active >= 0 then
+         Hist_Metric := Metric_Kind'Val (Hist_Combo.Get_Active);
+         Hist_Area.Queue_Draw;
+      end if;
+   end Hist_Changed;
+
+   procedure History_Dialog is
+      D : constant Gtk_Dialog := New_Dialog ("History");
+      R : Gtk_Response_Type;
+      pragma Unreferenced (R);
+   begin
+      Game_Flow.Record_History;   --  include the current turn
+      Gtk_New (Hist_Combo);
+      Hist_Combo.Append_Text ("Score");
+      Hist_Combo.Append_Text ("Technologies");
+      Hist_Combo.Append_Text ("Military strength");
+      Hist_Combo.Append_Text ("Cities");
+      Hist_Combo.Set_Active (Gint (Metric_Kind'Pos (Hist_Metric)));
+      Hist_Combo.On_Changed (Hist_Changed'Access);
+      D.Get_Content_Area.Pack_Start (Hist_Combo, False, False, 4);
+      Gtk_New (Hist_Area);
+      Hist_Area.Set_Size_Request (760, 400);
+      Hist_Area.On_Draw (Hist_Draw'Access);
+      D.Get_Content_Area.Pack_Start (Hist_Area, True, True, 4);
+      D.Get_Content_Area.Pack_Start
+        (Make_Label ("Only civilizations you have met are shown."),
+         False, False, 2);
+      Add_Close (D);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+   end History_Dialog;
+
+   ------------------------------------------------------------------
+   --  Demographics
+   ------------------------------------------------------------------
+   type Demo_Kind is
+     (Population, Land, Economy, Production, Army, Literacy, Science,
+      Treasury);
+
+   function Demo_Value (P : Player_Index; K : Demo_Kind) return Integer is
+      N, M : Integer := 0;
+      S    : City_Stats;
+   begin
+      case K is
+         when Population =>
+            for C in City_Index loop
+               if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+                  N := N + G.Cities (C).Size * (G.Cities (C).Size + 1) * 5;
+               end if;
+            end loop;
+            return N;   --  thousands of people
+         when Land =>
+            for X in 0 .. Map_W - 1 loop
+               for Y in 0 .. Map_H - 1 loop
+                  if G.Map (X, Y).Terrain /= Ocean then
+                     declare
+                        C : constant City_Id := Nearest_City (P, X, Y);
+                     begin
+                        if C /= No_City
+                          and then Dist (X, Y, G.Cities (C).X, G.Cities (C).Y)
+                            <= 2
+                        then
+                           N := N + 1;
+                        end if;
+                     end;
+                  end if;
+               end loop;
+            end loop;
+            return N;
+         when Economy | Production =>
+            for C in City_Index loop
+               if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+                  S := Compute (C);
+                  N := N + (if K = Economy then S.Trade else S.Shields);
+               end if;
+            end loop;
+            return N;
+         when Army =>
+            for U in Unit_Index loop
+               if G.Units (U).Alive and then G.Units (U).Owner = P
+                 and then Is_Military (U)
+               then
+                  N := N + 1;
+               end if;
+            end loop;
+            return N;
+         when Literacy =>
+            for C in City_Index loop
+               if G.Cities (C).Alive and then G.Cities (C).Owner = P then
+                  M := M + G.Cities (C).Size;
+                  if Has_Building (C, Library) then
+                     N := N + G.Cities (C).Size;
+                  end if;
+               end if;
+            end loop;
+            return (if M = 0 then 0 else 100 * N / M);
+         when Science =>
+            return Known_Count (P);
+         when Treasury =>
+            return G.Players (P).Gold;
+      end case;
+   end Demo_Value;
+
+   function Demo_Name (K : Demo_Kind) return String is
+   begin
+      case K is
+         when Population => return "Population (thousands)";
+         when Land       => return "Land area (tiles)";
+         when Economy    => return "Trade per turn";
+         when Production => return "Shields per turn";
+         when Army       => return "Military units";
+         when Literacy   => return "Literacy (%)";
+         when Science    => return "Technologies";
+         when Treasury   => return "Treasury (gold)";
+      end case;
+   end Demo_Name;
+
+   procedure Demographics_Dialog is
+      D    : constant Gtk_Dialog := New_Dialog ("Demographics");
+      Grid : Gtk_Grid;
+      R    : Gtk_Response_Type;
+      pragma Unreferenced (R);
+
+      procedure Cell (Text : String; Col, Row : Gint; Bold : Boolean := False)
+      is
+         L : constant Gtk_Label :=
+           Make_Label ((if Bold then "<b>" & Text & "</b>" else Text),
+                       Markup => True);
+      begin
+         L.Set_Line_Wrap (False);
+         Grid.Attach (L, Col, Row);
+      end Cell;
+   begin
+      Gtk_New (Grid);
+      Grid.Set_Column_Spacing (18);
+      Grid.Set_Row_Spacing (6);
+      Cell ("", 0, 0);
+      Cell ("You", 1, 0, True);
+      Cell ("Rank", 2, 0, True);
+      Cell ("Best", 3, 0, True);
+      Cell ("Average", 4, 0, True);
+      for K in Demo_Kind loop
+         declare
+            Row    : constant Gint := Gint (Demo_Kind'Pos (K)) + 1;
+            Mine   : constant Integer := Demo_Value (Human, K);
+            Rank   : Positive := 1;
+            Civs   : Natural := 0;
+            Total  : Integer := 0;
+            Best   : Integer := Integer'First;
+            Best_P : Player_Index := Human;
+         begin
+            for P in 1 .. G.Num_Players loop
+               if G.Players (P).Alive then
+                  declare
+                     V : constant Integer := Demo_Value (P, K);
+                  begin
+                     Civs := Civs + 1;
+                     Total := Total + V;
+                     if V > Mine then
+                        Rank := Rank + 1;
+                     end if;
+                     if V > Best then
+                        Best := V;
+                        Best_P := P;
+                     end if;
+                  end;
+               end if;
+            end loop;
+            Cell (Demo_Name (K), 0, Row, True);
+            Cell (Img (Mine), 1, Row);
+            Cell (Img (Rank) & " of " & Img (Civs), 2, Row);
+            Cell (Img (Best) & "  ("
+                  & (if Shown (Best_P) then Civ_Name (Best_P) else "unknown")
+                  & ")", 3, Row);
+            Cell (Img (Total / Integer'Max (1, Civs)), 4, Row);
+         end;
+      end loop;
+      D.Get_Content_Area.Pack_Start (Grid, False, False, 8);
+      Add_Close (D);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+   end Demographics_Dialog;
 
 end UI_Dialogs;

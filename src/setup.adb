@@ -422,6 +422,8 @@ package body Setup is
       G.Wonders := (others => No_City);
       G.Turn := 0;
       G.Game_Over := False;
+      G.Space_Winner := No_Player;
+      G.History := (others => (others => (others => 0)));
       G.Difficulty := Difficulty;
       G.Num_Players := N_Players;
       Clear_Messages;
