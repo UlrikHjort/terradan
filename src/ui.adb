@@ -55,7 +55,15 @@ package body UI is
    Hover_Y     : Integer := -1;
    Hint        : Unbounded_String;
    Game_Ready  : Boolean := False;
-   Mini_Scale  : constant := 3;
+   Mini_Scale  : constant := 3;     --  pixels per tile on the largest map
+   Show_Grid   : Boolean := False;
+   Grid_Item   : Gtk_Check_Menu_Item;
+   Auto_End    : Boolean := False;
+
+   --  Mini-map scale that fills the frame for the current map size.
+   function Mini_S return Gdouble is
+     (Gdouble'Min (Gdouble (Max_W * Mini_Scale) / Gdouble (Map_W),
+                   Gdouble (Max_H * Mini_Scale) / Gdouble (Map_H)));
    Path_X, Path_Y : Paths.Coord_Array;
    Path_N      : Natural := 0;
    Path_Turns  : Natural := 0;
@@ -65,6 +73,7 @@ package body UI is
    Pending : String_Vectors.Vector;
 
    procedure Start_Human_Turn;
+   procedure End_Turn;
    procedure Do_Save (Path : String);
    procedure Do_Load (Path : String);
 
@@ -454,6 +463,21 @@ package body UI is
          end loop;
       end loop;
 
+      --  grid
+      if Show_Grid then
+         Set_Source_Rgba (Cr, 0.0, 0.0, 0.0, 0.25);
+         Set_Line_Width (Cr, 1.0);
+         for SX in -HC .. HC loop
+            Move_To (Cr, PX (SX), 0.0);
+            Line_To (Cr, PX (SX), H);
+         end loop;
+         for SY in -HR .. HR loop
+            Move_To (Cr, 0.0, PY (SY));
+            Line_To (Cr, W, PY (SY));
+         end loop;
+         Stroke (Cr);
+      end if;
+
       --  planned route
       if Path_N > 1 then
          for I in 2 .. Path_N loop
@@ -512,7 +536,7 @@ package body UI is
       return Boolean
    is
       pragma Unreferenced (Self);
-      S : constant Gdouble := Gdouble (Mini_Scale);
+      S : constant Gdouble := Mini_S;
       R, Gr, B : Float;
       Ok : Boolean;
       pragma Unreferenced (Ok);
@@ -627,6 +651,11 @@ package body UI is
          G.Game_Over := True;
       end if;
       Refresh;
+      if Auto_End and then Selected = No_Unit and then not G.Game_Over
+        and then Pending.Is_Empty
+      then
+         End_Turn;
+      end if;
    end After_Action;
 
    procedure New_Game_Flow;
@@ -1092,6 +1121,8 @@ package body UI is
          Do_Move (1, 1);
       elsif K = GDK_Return or else K = GDK_KP_Enter then
          End_Turn;
+      elsif K = GDK_numbersign then
+         Grid_Item.Set_Active (not Grid_Item.Get_Active);
       elsif K = GDK_F5 then
          Do_Save (Game_Flow.Quicksave_Path);
       elsif K = GDK_F9 then
@@ -1269,8 +1300,8 @@ package body UI is
       pragma Unreferenced (Self);
    begin
       if Game_Ready then
-         Center_On (Integer (Event.X) / Mini_Scale,
-                    Integer (Event.Y) / Mini_Scale);
+         Center_On (Integer (Gdouble'Floor (Event.X / Mini_S)),
+                    Integer (Gdouble'Floor (Event.Y / Mini_S)));
          Refresh;
       end if;
       return True;
@@ -1496,6 +1527,17 @@ package body UI is
       UI_Dialogs.Help_Dialog;
    end M_Help;
 
+   procedure M_Grid (Self : access Gtk_Check_Menu_Item_Record'Class) is
+   begin
+      Show_Grid := Self.Get_Active;
+      Refresh;
+   end M_Grid;
+
+   procedure M_Auto_End (Self : access Gtk_Check_Menu_Item_Record'Class) is
+   begin
+      Auto_End := Self.Get_Active;
+   end M_Auto_End;
+
    procedure M_Sound (Self : access Gtk_Check_Menu_Item_Record'Class) is
    begin
       Sound.Enabled := Self.Get_Active;
@@ -1617,6 +1659,12 @@ package body UI is
          Sound.Enabled := Sound.Available;
          Snd.On_Toggled (M_Sound'Access);
          Menu.Append (Snd);
+         Gtk_New_With_Mnemonic (Grid_Item, "Show _grid (#)");
+         Grid_Item.On_Toggled (M_Grid'Access);
+         Menu.Append (Grid_Item);
+         Gtk_New_With_Mnemonic (Snd, "Auto _end turn");
+         Snd.On_Toggled (M_Auto_End'Access);
+         Menu.Append (Snd);
       end;
       Add_Item (Menu, "_Quit", M_Quit'Access);
       Menu := Add_Menu (Bar, "_Civilization");
@@ -1690,7 +1738,18 @@ package body UI is
       if Ada.Environment_Variables.Exists ("CIV_AUTOSTART") then
          --  test hook: start a game directly and quit after a while
          Game_Flow.Autosave_Enabled := False;
-         Setup.New_Game (1, 4, 1, 77);
+         declare
+            Opt : Setup.Game_Options;
+         begin
+            Opt.Seed := 77;
+            if Ada.Environment_Variables.Exists ("CIV_TESTSMALL") then
+               Opt.Size := Setup.Small;
+            end if;
+            Setup.New_Game (Opt);
+         end;
+         if Ada.Environment_Variables.Exists ("CIV_TESTGRID") then
+            Grid_Item.Set_Active (True);
+         end if;
          G.Players (Human).Researching := Alphabet;
          Game_Ready := True;
          for U in Unit_Index loop

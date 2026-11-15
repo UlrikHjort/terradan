@@ -63,6 +63,8 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 * Obsolete units can be upgraded for gold in a city (Shift+U).
 * Synthesized sound effects (needs `paplay`, `pw-play` or `aplay`;
   toggle under Game menu) and simple unit pictograms.
+* Game menu options: map grid, and auto end turn once every unit has
+  moved.
 * Computer opponents that expand, improve terrain, build, research,
   change government and defend. They gather armies near a target
   city and storm it together (siege engines first), hunt raiders near
@@ -88,6 +90,7 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 | E | caravan in a city: trade route or help wonder |
 | Shift+U | upgrade an obsolete unit (in a city) |
 | F5 / F9 | quick save / quick load |
+| # | toggle the map grid |
 | Shift+D | disband |
 | C | centre on unit |
 | + / - or mouse wheel | zoom |
