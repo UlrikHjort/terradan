@@ -52,6 +52,7 @@ package UI_Dialogs is
    procedure Cities_Report;
    procedure Civ_Report;
    procedure Help_Dialog;
+   procedure Advisors_Dialog;
    procedure Tech_Tree_Dialog;
    procedure History_Dialog;
    procedure Demographics_Dialog;

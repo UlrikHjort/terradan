@@ -22,6 +22,7 @@ with Logic; use Logic;
 with AI;
 with Setup;
 with Game_Flow;
+with Advisors;
 
 procedure Human_Main is
 
@@ -881,6 +882,16 @@ begin
          end loop;
       end if;
       Play_Human_Turn;
+      --  the advisors must cope with any game state
+      if Advisors.Council (Human).Is_Empty then
+         Put_Line ("advisors gave no advice at all");
+      end if;
+      declare
+         Top : constant String := Advisors.Most_Urgent (Human);
+         pragma Unreferenced (Top);
+      begin
+         null;
+      end;
       Check_Invariants;
       Game_Flow.End_Human_Turn;
       Check_Invariants;

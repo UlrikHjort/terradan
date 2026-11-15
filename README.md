@@ -87,6 +87,11 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
   Settlers clean it up (P). Mass Transit stops pollution from people,
   Recycling Centers cut factory pollution by two thirds and Hoover Dam
   halves it. The city screen shows the risk.
+* A council of advisors (V, or Reports > Advisors): domestic, military,
+  science, foreign and environmental advice on what needs attention now,
+  urgent matters in red: riots, starvation, undefended or threatened
+  cities, expiring ceasefires, hostile neighbours, rivals building the
+  Space Colony, aircraft low on fuel, pollution and the warming meter.
 * Global warming: when the world has more than 12 polluted tiles the
   warming meter (shown in the side panel) rises; at 100% the climate
   shifts: grassland turns to desert or swamp, forests to jungle, and
@@ -130,6 +135,7 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 | C | centre on unit |
 | + / - or mouse wheel | zoom |
 | T | tax rates |
+| V | advisors |
 | Enter | end turn |
 
 Click your city to open the city screen. Shift-click a city to cycle
@@ -144,6 +150,7 @@ mini-map to jump.
 | `rules` | static tables: terrain, units, techs, buildings, governments |
 | `world` | global game state, geometry, unit/city bookkeeping, visibility |
 | `logic` | city economy, research, movement, combat, settlers, turns |
+| `advisors` | the council of advisors' advice for the human player |
 | `paths` | Dijkstra pathfinding |
 | `setup` | map generation and new game |
 | `ai` | computer players, including sea transport |
@@ -176,7 +183,7 @@ save/load round trips every 40 turns:
 `render_test.gpr` renders the map (`render_main`) and all unit icons
 (`icons_main`) to PNGs without opening a window.
 For GUI smoke tests, `CIV_AUTOSTART=<ms>` starts a game directly and
-quits after the given time; `CIV_TESTDIALOG=city|research|civs|tree|history|demo`
+quits after the given time; `CIV_TESTDIALOG=city|research|civs|tree|history|demo|advisors`
 also plays 60 turns and opens that dialog (`none` opens nothing).
 `CIV_TESTTURNS=<n>` changes the number of turns, `CIV_TESTSEED=<n>` the
 map seed, and `CIV_TESTAI=1` lets the AI play your side meanwhile. The

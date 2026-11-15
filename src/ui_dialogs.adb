@@ -27,6 +27,7 @@ with World; use World;
 with Logic; use Logic;
 with Render;
 with AI;
+with Advisors;
 
 package body UI_Dialogs is
 
@@ -1557,6 +1558,57 @@ package body UI_Dialogs is
       D.Destroy;
    end Civ_Report;
 
+   procedure Advisors_Dialog is
+      use Advisors;
+      Council : constant Advice_Vectors.Vector := Advisors.Council (Human);
+      Txt : Unbounded_String;
+      D   : Gtk_Dialog;
+      SW  : Gtk_Scrolled_Window;
+      R   : Gtk_Response_Type;
+      pragma Unreferenced (R);
+   begin
+      Append (Txt, "<b>Your council reports, " & Year_String (G.Turn)
+              & "</b>" & NL);
+      for T in Topic loop
+         declare
+            Any : Boolean := False;
+         begin
+            for A of Council loop
+               if A.About = T then
+                  if not Any then
+                     Append (Txt, NL & "<b>" & Title (T) & "</b>" & NL);
+                     Any := True;
+                  end if;
+                  Append (Txt, (if A.Urgent then
+                                  "  <span foreground='#c01010'><b>!</b> "
+                                  & To_String (A.Text) & "</span>"
+                                else "  - " & To_String (A.Text)) & NL);
+               end if;
+            end loop;
+            if not Any and then T /= Environment then
+               Append (Txt, NL & "<b>" & Title (T) & "</b>" & NL
+                       & "  - Nothing to report." & NL);
+            end if;
+         end;
+      end loop;
+      D := New_Dialog ("Advisors");
+      Gtk_New (SW);
+      SW.Set_Policy (Policy_Never, Policy_Automatic);
+      SW.Set_Size_Request (600, 460);
+      declare
+         L : constant Gtk_Label := Make_Label (To_String (Txt), Markup => True);
+      begin
+         L.Set_Line_Wrap (True);
+         L.Set_Size_Request (570, -1);
+         SW.Add (L);
+      end;
+      D.Get_Content_Area.Pack_Start (SW, True, True, 4);
+      Add_Close (D);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+   end Advisors_Dialog;
+
    procedure Help_Dialog is
       D : Gtk_Dialog;
       R : Gtk_Response_Type;
@@ -1588,6 +1640,7 @@ package body UI_Dialogs is
          & "<b>Other</b>" & NL
          & "  Enter  end turn        N  next unit" & NL
          & "  + / -  zoom            T  tax rates" & NL
+         & "  V  advisors (what needs attention)" & NL
          & "  Click own city: city screen.  Click a stack: cycle units." & NL
          & "  Middle-click: centre map.  Click the mini-map to scroll." & NL
          & NL & "<b>Tips</b>" & NL

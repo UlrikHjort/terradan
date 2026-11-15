@@ -976,6 +976,9 @@ package body UI is
          when 'h' =>
             UI_Dialogs.Help_Dialog;
             return;
+         when 'v' =>
+            UI_Dialogs.Advisors_Dialog;
+            return;
          when others =>
             null;
       end case;
@@ -1394,6 +1397,8 @@ package body UI is
          UI_Dialogs.History_Dialog;
       elsif What = "demo" then
          UI_Dialogs.Demographics_Dialog;
+      elsif What = "advisors" then
+         UI_Dialogs.Advisors_Dialog;
       end if;
       return False;
    end Test_Dialog_Tick;
@@ -1582,6 +1587,14 @@ package body UI is
       end if;
    end M_Demographics;
 
+   procedure M_Advisors (Self : access Gtk_Menu_Item_Record'Class) is
+      pragma Unreferenced (Self);
+   begin
+      if Game_Ready then
+         UI_Dialogs.Advisors_Dialog;
+      end if;
+   end M_Advisors;
+
    procedure M_Help (Self : access Gtk_Menu_Item_Record'Class) is
       pragma Unreferenced (Self);
    begin
@@ -1739,6 +1752,7 @@ package body UI is
       Add_Item (Menu, "_Technology tree", M_Tree'Access);
       Add_Item (Menu, "_History", M_History'Access);
       Add_Item (Menu, "_Demographics", M_Demographics'Access);
+      Add_Item (Menu, "_Advisors (V)", M_Advisors'Access);
       Menu := Add_Menu (Bar, "_Help");
       Add_Item (Menu, "_Keys and tips", M_Help'Access);
 
