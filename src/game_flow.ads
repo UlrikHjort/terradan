@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                          Ada Empires - Game_Flow
+--                            Terradan - Game_Flow
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --
@@ -37,7 +37,7 @@ package Game_Flow is
      (Playing, Victory, Defeat, Time_Up, Space_Victory, Space_Defeat);
    function Status return Outcome;
 
-   --  Directory for saved games (~/.local/share/ada-civ/saves), created
+   --  Directory for saved games (~/.local/share/terradan/saves), created
    --  on demand, and the fixed autosave / quicksave files in it.
    function Save_Dir return String;
    function Autosave_Path return String;

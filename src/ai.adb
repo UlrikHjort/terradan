@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                              Ada Empires - AI
+--                               Terradan - AI
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

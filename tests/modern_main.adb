@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                         Ada Empires - Modern_Main
+--                           Terradan - Modern_Main
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

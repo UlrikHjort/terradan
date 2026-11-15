@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                              Ada Empires - UI
+--                               Terradan - UI
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --
@@ -1722,7 +1722,7 @@ package body UI is
    begin
       Gtk.Main.Init;
       Gtk_New (Win);
-      Win.Set_Title ("Ada Empires");
+      Win.Set_Title ("Terradan");
       Win.Set_Default_Size (1360, 860);
       Win.On_Destroy (Quit_Window'Access);
       Win.On_Key_Press_Event (Key_Press'Access);

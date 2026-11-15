@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                          Ada Empires - Game_Flow
+--                            Terradan - Game_Flow
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --
@@ -45,7 +45,7 @@ package body Game_Flow is
          then Value ("XDG_DATA_HOME")
          elsif Exists ("HOME") then Value ("HOME") & "/.local/share"
          else ".");
-      Dir  : constant String := Base & "/ada-civ/saves";
+      Dir  : constant String := Base & "/terradan/saves";
    begin
       if not Ada.Directories.Exists (Dir) then
          Ada.Directories.Create_Path (Dir);
@@ -112,7 +112,7 @@ package body Game_Flow is
    is
    begin
       Ada.Text_IO.Put_Line
-        (Ada.Text_IO.Standard_Error, "Ada Empires: error in " & Who
+        (Ada.Text_IO.Standard_Error, "Terradan: error in " & Who
          & "'s turn: " & Ada.Exceptions.Exception_Information (E));
       Message (Human, "Internal error during the " & Who & " turn ("
                & Ada.Exceptions.Exception_Name (E) & ").");

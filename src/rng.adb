@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                             Ada Empires - Rng
+--                               Terradan - Rng
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ***************************************************************************
-#                          Ada Empires - add_header
+#                           Terradan - add_header
 #
 #           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 #
@@ -25,10 +25,10 @@
 # ***************************************************************************
 
 """Run from the project root: python3 tools/add_header.py [new files...]
-Prepend HEADER.txt to source files, FILE_DESCRIPTION -> 'Ada Empires - <module>'.
+Prepend HEADER.txt to source files, FILE_DESCRIPTION -> 'Terradan - <module>'.
 The template uses Ada '--' comments; other languages get their own prefix."""
 import re, subprocess, sys
-PROJECT = "Ada Empires"
+PROJECT = "Terradan"
 tmpl = open("HEADER.txt", encoding="utf-8").read().rstrip("\n").split("\n")
 width = max(len(l) for l in tmpl)
 PREFIX = {".adb": "--", ".ads": "--", ".gpr": "--", ".py": "#", ".sh": "#",

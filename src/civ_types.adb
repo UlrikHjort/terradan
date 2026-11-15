@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                          Ada Empires - Civ_Types
+--                            Terradan - Civ_Types
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

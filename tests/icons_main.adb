@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                          Ada Empires - Icons_Main
+--                           Terradan - Icons_Main
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

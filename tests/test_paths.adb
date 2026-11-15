@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                          Ada Empires - Test_Paths
+--                           Terradan - Test_Paths
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --
@@ -33,6 +33,6 @@ package body Test_Paths is
          then Ada.Environment_Variables.Value ("TMPDIR")
          else "/tmp");
    begin
-      return Dir & "/ada-empires-" & Name;
+      return Dir & "/terradan-" & Name;
    end Temp_File;
 end Test_Paths;

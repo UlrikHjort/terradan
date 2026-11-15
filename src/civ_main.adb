@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                           Ada Empires - Civ_Main
+--                            Terradan - Civ_Main
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

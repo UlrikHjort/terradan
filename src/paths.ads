@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                            Ada Empires - Paths
+--                              Terradan - Paths
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

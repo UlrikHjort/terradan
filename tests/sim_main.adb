@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                           Ada Empires - Sim_Main
+--                            Terradan - Sim_Main
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

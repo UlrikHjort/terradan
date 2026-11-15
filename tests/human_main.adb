@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                          Ada Empires - Human_Main
+--                           Terradan - Human_Main
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

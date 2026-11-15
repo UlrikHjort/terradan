@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                           Ada Empires - Advisors
+--                            Terradan - Advisors
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

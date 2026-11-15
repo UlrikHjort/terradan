@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                            Ada Empires - Logic
+--                              Terradan - Logic
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

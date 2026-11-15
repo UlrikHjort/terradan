@@ -1,4 +1,4 @@
-# Ada Empires
+# Terradan
 
 A turn-based 4X strategy game in the spirit of the early-90s classics,
 written in Ada 2012 with GtkAda (Gtk3 + Cairo). Graphics are deliberately
@@ -17,8 +17,8 @@ endorsed by the owners of any commercial strategy game.
 
 ## Build and run
 
-    gprbuild -P civ.gpr
-    ./civ
+    gprbuild -P terradan.gpr
+    ./terradan
 
 Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
 
@@ -111,7 +111,7 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
   temperament: some stay peaceful, others never stop eyeing their
   neighbours.
 * Save/load with a file chooser, quick save/load and an autosave every
-  5 turns, all in `~/.local/share/ada-civ/saves`.
+  5 turns, all in `~/.local/share/terradan/saves`.
 
 ## Controls
 
@@ -188,7 +188,7 @@ also plays 60 turns and opens that dialog (`none` opens nothing).
 `CIV_TESTTURNS=<n>` changes the number of turns, `CIV_TESTSEED=<n>` the
 map seed, and `CIV_TESTAI=1` lets the AI play your side meanwhile. The
 README screenshots were made with
-`CIV_TESTSEED=11 CIV_TESTTURNS=130 CIV_TESTAI=1 CIV_TESTDIALOG=city CIV_AUTOSTART=20000 ./civ`.
+`CIV_TESTSEED=11 CIV_TESTTURNS=130 CIV_TESTAI=1 CIV_TESTDIALOG=city CIV_AUTOSTART=20000 ./terradan`.
 
 ## License
 

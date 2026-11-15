@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                          Ada Empires - Barbarians
+--                           Terradan - Barbarians
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

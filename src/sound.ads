@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                            Ada Empires - Sound
+--                              Terradan - Sound
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

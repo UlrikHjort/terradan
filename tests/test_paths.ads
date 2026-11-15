@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                          Ada Empires - Test_Paths
+--                           Terradan - Test_Paths
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

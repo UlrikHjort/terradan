@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                         Ada Empires - Render_Main
+--                           Terradan - Render_Main
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

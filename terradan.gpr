@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                       Ada Empires - Civ project file
+--                        Terradan - Terradan project file
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --
@@ -25,18 +25,18 @@
 
 with "gtkada";
 
-project Civ is
+project Terradan is
    for Source_Dirs use ("src");
    for Object_Dir use "obj";
    for Exec_Dir use ".";
    for Main use ("civ_main.adb");
 
    package Builder is
-      for Executable ("civ_main.adb") use "civ";
+      for Executable ("civ_main.adb") use "terradan";
    end Builder;
 
    package Compiler is
       for Default_Switches ("Ada") use
         ("-O2", "-gnat2012", "-gnatwa", "-gnatwl", "-gnatwU", "-gnatwK", "-gnato", "-g");
    end Compiler;
-end Civ;
+end Terradan;

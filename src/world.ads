@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                            Ada Empires - World
+--                              Terradan - World
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --

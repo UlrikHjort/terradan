@@ -1,5 +1,5 @@
 -- ***************************************************************************
---                            Ada Empires - Sound
+--                              Terradan - Sound
 --
 --           Copyright (C) 2026 By Ulrik Hørlyk Hjort
 --
@@ -219,7 +219,7 @@ package body Sound is
       if Length (Player) = 0 then
          return;
       end if;
-      Dir := To_Unbounded_String (Base & "/ada-civ-sounds");
+      Dir := To_Unbounded_String (Base & "/terradan-sounds");
       Ada.Directories.Create_Path (To_String (Dir));
       Ada.Numerics.Float_Random.Reset (Noise, 4242);
       for E in Effect loop
