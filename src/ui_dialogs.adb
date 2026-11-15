@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Numerics;
+with Ada.Text_IO;
 with Glib; use Glib;
 with Cairo;
 with Gdk.Event;
@@ -122,6 +123,26 @@ package body UI_Dialogs is
       D.Destroy;
       return "";
    end Choose_Save_File;
+
+   Errors_Shown : Natural := 0;
+
+   procedure Report_Error (E : Ada.Exceptions.Exception_Occurrence;
+                           Popup : Boolean := True) is
+      Text : constant String := Ada.Exceptions.Exception_Information (E);
+   begin
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
+                            "Ada Civilization internal error: " & Text);
+      Message (Human, "Internal error: " & Ada.Exceptions.Exception_Name (E));
+      if Popup and then Errors_Shown < 3 then
+         Errors_Shown := Errors_Shown + 1;
+         Info ("Something went wrong inside the game:" & NL & NL & Text
+               & NL & "The game will try to continue. Your autosave is in "
+               & Game_Flow.Save_Dir & ".");
+      end if;
+   exception
+      when others =>
+         null;
+   end Report_Error;
 
    function Ask (Text : String) return Boolean is
       D : Gtk_Message_Dialog;
@@ -475,6 +496,10 @@ package body UI_Dialogs is
          end;
       end loop;
       return True;
+   exception
+      when E : others =>
+         Report_Error (E, Popup => False);
+         return True;
    end City_Map_Draw;
 
    function City_Map_Click
@@ -496,6 +521,10 @@ package body UI_Dialogs is
          end if;
       end loop;
       return True;
+   exception
+      when E : others =>
+         Report_Error (E, Popup => True);
+         return True;
    end City_Map_Click;
 
    procedure Prod_Changed
@@ -1596,6 +1625,10 @@ package body UI_Dialogs is
          end;
       end loop;
       return True;
+   exception
+      when E : others =>
+         Report_Error (E, Popup => False);
+         return True;
    end Tree_Draw;
 
    procedure Tree_Describe (T : Tech_Kind) is
@@ -1651,6 +1684,10 @@ package body UI_Dialogs is
          Changed;
       end if;
       return True;
+   exception
+      when E : others =>
+         Report_Error (E, Popup => True);
+         return True;
    end Tree_Click;
 
    procedure Tech_Tree_Dialog is
@@ -1778,6 +1815,10 @@ package body UI_Dialogs is
          end if;
       end loop;
       return True;
+   exception
+      when E : others =>
+         Report_Error (E, Popup => False);
+         return True;
    end Hist_Draw;
 
    procedure Hist_Changed

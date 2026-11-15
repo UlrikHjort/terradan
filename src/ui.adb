@@ -501,6 +501,10 @@ package body UI is
          end;
       end if;
       return True;
+   exception
+      when E : others =>
+         UI_Dialogs.Report_Error (E, Popup => False);
+         return True;
    end Map_Draw;
 
    function Mini_Draw
@@ -563,6 +567,10 @@ package body UI is
          end if;
       end;
       return True;
+   exception
+      when E : others =>
+         UI_Dialogs.Report_Error (E, Popup => False);
+         return True;
    end Mini_Draw;
 
    ------------------------------------------------------------------
@@ -699,6 +707,9 @@ package body UI is
       Hint := To_Unbounded_String ("The other civilizations are moving...");
       Game_Flow.End_Human_Turn;
       Start_Human_Turn;
+   exception
+      when E : others =>
+         UI_Dialogs.Report_Error (E, Popup => True);
    end End_Turn;
 
    procedure New_Game_Flow is
@@ -1092,6 +1103,10 @@ package body UI is
          return False;
       end if;
       return True;
+   exception
+      when E : others =>
+         UI_Dialogs.Report_Error (E, Popup => True);
+         return True;
    end Key_Press;
 
    function Map_Button
@@ -1189,6 +1204,10 @@ package body UI is
          Refresh;
       end if;
       return True;
+   exception
+      when E : others =>
+         UI_Dialogs.Report_Error (E, Popup => True);
+         return True;
    end Map_Button;
 
    function Map_Motion
@@ -1246,6 +1265,10 @@ package body UI is
          Refresh;
       end if;
       return True;
+   exception
+      when E : others =>
+         UI_Dialogs.Report_Error (E, Popup => True);
+         return True;
    end Mini_Button;
 
    function Quit_Tick return Boolean is

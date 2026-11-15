@@ -2,6 +2,7 @@
 --  reports and simple message boxes.
 
 with Gtk.Window;
+with Ada.Exceptions;
 with Civ_Types; use Civ_Types;
 with Setup;
 
@@ -14,6 +15,11 @@ package UI_Dialogs is
    On_Change : Refresh_Proc := null;
 
    procedure Info (Text : String);
+
+   --  Last-resort handler for unexpected errors in event callbacks: logs
+   --  the error and (a few times per session) tells the player.
+   procedure Report_Error (E : Ada.Exceptions.Exception_Occurrence;
+                           Popup : Boolean := True);
 
    --  File chooser in the save directory; "" if cancelled.
    function Choose_Save_File (For_Save : Boolean; Suggested : String := "")
