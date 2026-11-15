@@ -22,7 +22,7 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
   selectable focus (balanced/food/production/trade), food storage and
   growth, shields and unit upkeep, trade split into tax/luxury/science,
   corruption by distance to the palace, happiness and civil disorder.
-* 46 technologies, 22 unit types (land and sea, ships carry units),
+* 47 technologies, 24 unit types (land and sea, ships carry units),
   15 city improvements and 10 wonders.
 * Governments: Despotism, Monarchy, Republic, Democracy (+ Anarchy).
 * Combat in hit-point rounds with terrain, river, fortification,
@@ -45,6 +45,11 @@ Requires GNAT and GtkAda (Debian/Ubuntu: `gnat gprbuild libgtkada-dev`).
   invasion fleets.
 * Planned go-to routes are drawn on the map with the number of turns;
   attacks with less than 50% odds ask for confirmation.
+* Diplomats (Writing) and Spies (Espionage): move one into a foreign city
+  to establish an embassy (see their treasury, research and cities),
+  investigate it, steal a technology, sabotage production or a building,
+  or incite a revolt for gold. Missions anger the victim; a diplomat in
+  your own city makes enemy missions there less likely to succeed.
 * Click tiles in the city screen to choose where citizens work.
 * Build queues: line up to 6 items per city; the next one starts by
   itself when production completes.

@@ -1,3 +1,4 @@
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with World; use World;
 with Paths;
 with Rng;
@@ -615,6 +616,7 @@ package body Logic is
          when Cannon             => return Has_Tech (P, Machine_Tools);
          when Trireme            => return Has_Tech (P, Navigation);
          when Caravel            => return Has_Tech (P, Magnetism);
+         when Diplomat           => return Has_Tech (P, Espionage);
          when Ironclad           => return Has_Tech (P, Electricity);
          when Frigate            => return Has_Tech (P, Industrialization);
          when others             => return False;
@@ -1510,6 +1512,356 @@ package body Logic is
       Check_Player (Old);
    end Capture_City;
 
+   ------------------------------------------------------------------
+   --  Diplomats and spies
+   ------------------------------------------------------------------
+   function Is_Agent (U : Unit_Id) return Boolean is
+     (G.Units (U).Kind in Diplomat | Spy);
+
+   function Stealable (Thief, Victim : Player_Id) return Tech_Kind is
+      Cands : array (1 .. 64) of Tech_Kind := (others => No_Tech);
+      N     : Natural := 0;
+   begin
+      for T in Real_Tech loop
+         if Has_Tech (Victim, T) and then not Has_Tech (Thief, T)
+           and then N < Cands'Last
+         then
+            N := N + 1;
+            Cands (N) := T;
+         end if;
+      end loop;
+      if N = 0 then
+         return No_Tech;
+      end if;
+      return Cands (Rng.Range_Int (1, N));
+   end Stealable;
+
+   function Incite_Cost (C : City_Id) return Natural is
+      CR    : City_Rec renames G.Cities (C);
+      Cap   : constant City_Id := Capital (CR.Owner);
+      Bld   : Natural := 0;
+      Units : constant Natural := Units_On (CR.X, CR.Y);
+      Cost  : Float;
+   begin
+      for B in Building_Kind loop
+         if CR.Buildings (B) then
+            Bld := Bld + 1;
+         end if;
+      end loop;
+      Cost := Float (CR.Size * 40 + Bld * 20 + Units * 25 + CR.Shields);
+      if Cap = No_City or else CR.Owner = Barbarian then
+         Cost := Cost * 0.5;
+      else
+         --  cities near their capital are much more loyal
+         Cost := Cost * (1.0 + 6.0 / Float (1 + Dist (CR.X, CR.Y,
+                                                      G.Cities (Cap).X,
+                                                      G.Cities (Cap).Y)));
+      end if;
+      if CR.Disorder then
+         Cost := Cost * 0.5;
+      end if;
+      return Natural (Cost);
+   end Incite_Cost;
+
+   function Can_Spy (U : Unit_Id; C : City_Id; A : Spy_Action)
+     return Boolean
+   is
+      UR : Unit_Rec renames G.Units (U);
+   begin
+      if not UR.Alive or else not Is_Agent (U) or else UR.Moves <= 0
+        or else C = No_City or else not G.Cities (C).Alive
+        or else G.Cities (C).Owner = UR.Owner
+        or else Dist (UR.X, UR.Y, G.Cities (C).X, G.Cities (C).Y) > 1
+      then
+         return False;
+      end if;
+      declare
+         Q : constant Player_Index := G.Cities (C).Owner;
+      begin
+         case A is
+            when Act_Embassy =>
+               return Q /= Barbarian and then not G.Players (UR.Owner)
+                                                  .Embassy (Q);
+            when Act_Investigate | Act_Sabotage =>
+               return True;
+            when Act_Steal =>
+               return not G.Cities (C).Stolen (UR.Owner)
+                 and then Stealable (UR.Owner, Q) /= No_Tech;
+            when Act_Incite =>
+               return not G.Cities (C).Buildings (Palace)
+                 and then G.Players (UR.Owner).Gold >= Incite_Cost (C);
+         end case;
+      end;
+   end Can_Spy;
+
+   function Spy_Odds (U : Unit_Id; C : City_Id) return Natural is
+      Odds : Integer := (if G.Units (U).Kind = Spy then 85 else 65);
+      Cur  : Unit_Id := G.Map (G.Cities (C).X, G.Cities (C).Y).Units;
+   begin
+      while Cur /= No_Unit loop
+         if Is_Agent (Cur) then
+            Odds := Odds - 30;   --  counter-espionage
+            exit;
+         end if;
+         Cur := G.Units (Cur).Next;
+      end loop;
+      if G.Units (U).Veteran then
+         Odds := Odds + 10;
+      end if;
+      return Natural (Integer'Max (5, Integer'Min (95, Odds)));
+   end Spy_Odds;
+
+   function City_Report (C : City_Id) return String is
+      CR  : City_Rec renames G.Cities (C);
+      Txt : Unbounded_String;
+      Cur : Unit_Id := G.Map (CR.X, CR.Y).Units;
+      N   : Natural := 0;
+   begin
+      Append (Txt, City_Name (C) & " (" & Civ_Name (CR.Owner) & "), size "
+              & Img (CR.Size) & ". Building " & Prod_Name (CR.Prod) & " ("
+              & Img (CR.Shields) & "/" & Img (Prod_Cost (C, CR.Prod))
+              & "). Improvements: ");
+      for B in Building_Kind loop
+         if CR.Buildings (B) then
+            Append (Txt, (if N > 0 then ", " else "")
+                    & Img (Building_Table (B).Name));
+            N := N + 1;
+         end if;
+      end loop;
+      if N = 0 then
+         Append (Txt, "none");
+      end if;
+      Append (Txt, ". Garrison: ");
+      N := 0;
+      while Cur /= No_Unit loop
+         Append (Txt, (if N > 0 then ", " else "") & Unit_Name (Cur));
+         N := N + 1;
+         Cur := G.Units (Cur).Next;
+      end loop;
+      if N = 0 then
+         Append (Txt, "none");
+      end if;
+      return To_String (Txt) & ".";
+   end City_Report;
+
+   --  Hand a city and everything in it to a new owner (incited revolt).
+   procedure Transfer_City (C : City_Id; P : Player_Index) is
+      CR  : City_Rec renames G.Cities (C);
+      Old : constant Player_Index := CR.Owner;
+      Cur : Unit_Id := G.Map (CR.X, CR.Y).Units;
+   begin
+      for I in 2 .. Num_Radius loop
+         if CR.Worked (I) and then On_Map (City_Tile_Y (C, I))
+           and then G.Map (City_Tile_X (C, I), City_Tile_Y (C, I)).Worked_By
+                    = C
+         then
+            G.Map (City_Tile_X (C, I), City_Tile_Y (C, I)).Worked_By :=
+              No_City;
+         end if;
+      end loop;
+      CR.Owner := P;
+      CR.Buildings (Palace) := False;
+      CR.Disorder := False;
+      CR.Celebrating := False;
+      CR.Queue_Len := 0;
+      CR.Routes := (others => No_City);
+      CR.Needs_Choice := P = Human;
+      --  the garrison changes sides
+      while Cur /= No_Unit loop
+         G.Units (Cur).Owner := P;
+         G.Units (Cur).Home := C;
+         G.Units (Cur).Job := Task_None;
+         G.Units (Cur).Order := No_Order;
+         G.Units (Cur).Sea_Target := False;
+         Cur := G.Units (Cur).Next;
+      end loop;
+      for V in Unit_Index loop
+         if G.Units (V).Alive and then G.Units (V).Home = C
+           and then G.Units (V).Owner = Old
+         then
+            G.Units (V).Home := No_City;
+         end if;
+      end loop;
+      Assign_Workers (C);
+      Update_Visibility (P);
+      if Old /= Barbarian then
+         Update_Visibility (Old);
+      end if;
+      Check_Player (Old);
+   end Transfer_City;
+
+   --  The victim of a mission reacts.
+   procedure Incident (P, Q : Player_Index; Anger : Natural;
+                       War_Chance : Natural) is
+   begin
+      if Q = Barbarian then
+         return;
+      end if;
+      Change_Attitude (Q, P, -Integer (Anger));
+      if Q /= Human and then G.Players (Q).Relations (P) in Peace | Ceasefire
+        and then Rng.Chance (War_Chance)
+      then
+         Declare_War (P => Q, Q => P);   --  the victim strikes back
+      end if;
+   end Incident;
+
+   procedure Spy_Act (U : Unit_Id; C : City_Id; A : Spy_Action) is
+      UR      : Unit_Rec renames G.Units (U);
+      P       : constant Player_Index := UR.Owner;
+      Q       : constant Player_Index := G.Cities (C).Owner;
+      Name    : constant String := City_Name (C);
+      Agent   : constant String := Unit_Name (U);
+      Success : Boolean;
+
+      procedure Tell (Text : String) is
+      begin
+         if P = Human then
+            Notify (Text);
+         end if;
+      end Tell;
+
+      procedure Victim (Text : String) is
+      begin
+         if Q = Human then
+            Notify (Text);
+         end if;
+      end Victim;
+
+      procedure Done (Survive_Chance : Natural) is
+      begin
+         if UR.Kind = Spy and then Rng.Chance (Survive_Chance) then
+            UR.Moves := 0;
+            UR.Veteran := True;
+         else
+            Kill_Unit (U);
+         end if;
+      end Done;
+   begin
+      if not Can_Spy (U, C, A) then
+         return;
+      end if;
+      Stat_Missions (A) := Stat_Missions (A) + 1;
+      case A is
+         when Act_Embassy =>
+            G.Players (P).Embassy (Q) := True;
+            for O in City_Index loop
+               if G.Cities (O).Alive and then G.Cities (O).Owner = Q then
+                  Reveal (P, G.Cities (O).X, G.Cities (O).Y, 1);
+               end if;
+            end loop;
+            Tell ("Embassy established with the " & Civ_Name (Q)
+                  & " in " & Name & ". Their cities are now on your map and"
+                  & " you can see their treasury and research.");
+            Kill_Unit (U);
+         when Act_Investigate =>
+            Tell ("Your " & Agent & " reports: " & City_Report (C));
+            Done (100);
+         when Act_Steal =>
+            Success := Rng.Chance (Spy_Odds (U, C));
+            if Success then
+               declare
+                  T : constant Tech_Kind := Stealable (P, Q);
+               begin
+                  G.Cities (C).Stolen (P) := True;
+                  Gain_Tech (P, T);
+                  Tell ("Your " & Agent & " stole the secrets of "
+                        & Img (Tech_Table (T).Name) & " from " & Name & "!");
+                  Victim ("A " & Civ_Adj (P) & " " & Agent & " stole the "
+                          & "secrets of " & Img (Tech_Table (T).Name)
+                          & " from " & Name & "!");
+               end;
+               Done (50);
+            else
+               Tell ("Your " & Agent & " was caught in " & Name & ".");
+               Victim ("A " & Civ_Adj (P) & " " & Agent & " was caught "
+                       & "trying to steal secrets in " & Name & ".");
+               Kill_Unit (U);
+            end if;
+            Incident (P, Q, (if Success then 20 else 12), 30);
+         when Act_Sabotage =>
+            Success := Rng.Chance (Spy_Odds (U, C));
+            if Success then
+               declare
+                  Cands : array (1 .. 32) of Building_Kind;
+                  N     : Natural := 0;
+                  CR    : City_Rec renames G.Cities (C);
+               begin
+                  for B in Building_Kind loop
+                     if CR.Buildings (B) and then B /= Palace
+                       and then B not in Wonder_Kind and then N < Cands'Last
+                     then
+                        N := N + 1;
+                        Cands (N) := B;
+                     end if;
+                  end loop;
+                  if N = 0 or else Rng.Chance (50) then
+                     CR.Shields := 0;
+                     Tell ("Your " & Agent & " sabotaged production in "
+                           & Name & ".");
+                     Victim ("Saboteurs destroyed all production in "
+                             & Name & "!");
+                  else
+                     declare
+                        B : constant Building_Kind :=
+                          Cands (Rng.Range_Int (1, N));
+                     begin
+                        CR.Buildings (B) := False;
+                        Tell ("Your " & Agent & " destroyed the "
+                              & Img (Building_Table (B).Name) & " in "
+                              & Name & ".");
+                        Victim ("Saboteurs destroyed the "
+                                & Img (Building_Table (B).Name) & " in "
+                                & Name & "!");
+                     end;
+                  end if;
+               end;
+               Done (40);
+            else
+               Tell ("Your " & Agent & " was caught in " & Name & ".");
+               Kill_Unit (U);
+            end if;
+            Incident (P, Q, (if Success then 25 else 12), 40);
+         when Act_Incite =>
+            declare
+               Cost : constant Natural := Incite_Cost (C);
+            begin
+               G.Players (P).Gold := G.Players (P).Gold - Cost;
+               Kill_Unit (U);
+               Transfer_City (C, P);
+               if P = Human then
+                  Sound.Play (Sound.Capture_Fx);
+               end if;
+               Tell ("The people of " & Name & " revolt and join you! (cost"
+                     & Natural'Image (Cost) & " gold)");
+               Victim ("Agents of the " & Civ_Name (P) & " incited a revolt "
+                       & "in " & Name & ". The city is lost!");
+               if Q /= Human and then P /= Human then
+                  Message (Human, "The " & Civ_Name (P) & " incited a revolt"
+                           & " in " & Name & ".");
+               end if;
+               Incident (P, Q, 40, 70);
+            end;
+      end case;
+   end Spy_Act;
+
+   function Diplomat_Arrives (U : Unit_Id; C : City_Id) return Boolean is
+      Choice : Natural;
+   begin
+      if not G.Players (G.Units (U).Owner).Is_Human
+        or else Diplomat_Choice = null
+      then
+         return False;
+      end if;
+      Choice := Diplomat_Choice (U, C);
+      if Choice = 0 or else Choice > Spy_Action'Pos (Spy_Action'Last) + 1
+      then
+         return False;
+      end if;
+      Spy_Act (U, C, Spy_Action'Val (Choice - 1));
+      return True;
+   end Diplomat_Arrives;
+
+
    function Resolve_Attack (A : Unit_Id; X, Y : Integer) return Move_Result is
       D      : constant Unit_Id := Best_Defender (X, Y, A);
       AR     : Unit_Rec renames G.Units (A);
@@ -1694,6 +2046,14 @@ package body Logic is
       end if;
 
       Own := Tile_Owner (X, Y);
+      if UR.Kind in Diplomat | Spy and then G.Map (X, Y).City /= No_City
+        and then Own /= P
+      then
+         if Diplomat_Arrives (U, G.Map (X, Y).City) then
+            return Spy_Done;
+         end if;
+         return Blocked;
+      end if;
       if UR.Kind = Caravan and then G.Map (X, Y).City /= No_City
         and then Own /= P and then not At_War (P, Own)
       then
@@ -2064,6 +2424,7 @@ package body Logic is
       Siege   : constant Chain := (Catapult, Cannon, Artillery);
       Sail    : constant Chain := (Trireme, Caravel, Frigate, Transport);
       Steel   : constant Chain := (Ironclad, Destroyer);
+      Agents  : constant Chain := (Diplomat, Spy);
 
       function Walk (C : Chain) return Unit_Kind is
          Pos  : Natural := 0;
@@ -2094,6 +2455,7 @@ package body Logic is
          when Catapult | Cannon               => return Walk (Siege);
          when Trireme | Caravel | Frigate     => return Walk (Sail);
          when Ironclad                        => return Walk (Steel);
+         when Diplomat                        => return Walk (Agents);
          when others                          => return K;
       end case;
    end Upgrade_Target;

@@ -9,7 +9,7 @@ with Barbarians;
 
 package body Game_Flow is
 
-   Magic : constant Integer := 16#71F0_0004#;
+   Magic : constant Integer := 16#71F0_0005#;
 
    function Save_Dir return String is
       use Ada.Environment_Variables;

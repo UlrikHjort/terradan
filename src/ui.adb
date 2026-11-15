@@ -812,6 +812,8 @@ package body UI is
             Hint := To_Unbounded_String ("Your unit was destroyed.");
          when Trade_Done =>
             Hint := To_Unbounded_String ("The caravan has done its job.");
+         when Spy_Done =>
+            Hint := To_Unbounded_String ("Mission complete.");
          when others =>
             Hint := Null_Unbounded_String;
       end case;
@@ -1491,6 +1493,11 @@ package body UI is
       Sound.Enabled := Self.Get_Active;
    end M_Sound;
 
+   function Diplomat_CB (U : Unit_Id; C : City_Id) return Natural is
+   begin
+      return UI_Dialogs.Diplomat_Dialog (U, C);
+   end Diplomat_CB;
+
    function Caravan_CB
      (U : Unit_Id; C : City_Id; Can_Route, Can_Wonder : Boolean)
       return Natural is
@@ -1576,6 +1583,7 @@ package body UI is
       Logic.Ask_Human := Ask_CB'Access;
       Logic.Notify_Human := Notify_CB'Access;
       Logic.Caravan_Choice := Caravan_CB'Access;
+      Logic.Diplomat_Choice := Diplomat_CB'Access;
       if not Ada.Environment_Variables.Exists ("CIV_AUTOSTART") then
          Sound.Init;
       end if;

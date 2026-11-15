@@ -17,6 +17,15 @@ package Logic is
       return Natural;
    Caravan_Choice : Caravan_Func := null;
    type Notify_Proc is access procedure (Text : String);
+
+   --  Diplomats and spies
+   type Spy_Action is
+     (Act_Embassy, Act_Investigate, Act_Steal, Act_Sabotage, Act_Incite);
+   --  Human diplomat arriving at a foreign city: 0 = cancel, otherwise
+   --  Spy_Action'Pos + 1.
+   type Diplomat_Func is access function (U : Unit_Id; C : City_Id)
+     return Natural;
+   Diplomat_Choice : Diplomat_Func := null;
    Ask_Human    : Ask_Func := null;
    Notify_Human : Notify_Proc := null;   --  important popups
 
@@ -24,6 +33,7 @@ package Logic is
 
    --  Statistics for the test harness (not saved).
    Stat_Attacks, Stat_Attack_Wins, Stat_Captures, Stat_Wars : Natural := 0;
+   Stat_Missions : array (Spy_Action) of Natural := (others => 0);
 
    ------------------------------------------------------------------
    --  Cities
@@ -87,7 +97,7 @@ package Logic is
    ------------------------------------------------------------------
    type Move_Result is
      (Moved, Attacked_Won, Attacked_Lost, Captured, Blocked, No_Moves,
-      Need_War, Zoc_Blocked, Bad_Terrain, Trade_Done);
+      Need_War, Zoc_Blocked, Bad_Terrain, Trade_Done, Spy_Done);
 
    function Move (U : Unit_Id; NX, NY : Integer) return Move_Result;
    function Attack_Value (A : Unit_Id) return Float;
@@ -124,6 +134,14 @@ package Logic is
    --  Offer the human the caravan choices for city T; True if consumed.
    function Caravan_Arrives (U : Unit_Id; T : City_Id) return Boolean;
    procedure Disband (U : Unit_Id);
+
+   function Can_Spy (U : Unit_Id; C : City_Id; A : Spy_Action)
+     return Boolean;
+   function Spy_Odds (U : Unit_Id; C : City_Id) return Natural;  --  %
+   function Incite_Cost (C : City_Id) return Natural;
+   function City_Report (C : City_Id) return String;
+   procedure Spy_Act (U : Unit_Id; C : City_Id; A : Spy_Action);
+   function Diplomat_Arrives (U : Unit_Id; C : City_Id) return Boolean;
 
    --  Move along a path towards (Tx, Ty) while moves remain.
    type Path_Status is (Arrived, Underway, Stuck);

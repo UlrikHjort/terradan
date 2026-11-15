@@ -926,6 +926,27 @@ package body AI is
          return Bld_Prod (Factory);
       end if;
 
+      --  a few diplomats for embassies and espionage
+      declare
+         K : constant Unit_Kind :=
+           (if Can_Build_Unit (C, Spy) then Spy else Diplomat);
+      begin
+         if Can_Build_Unit (C, K)
+           and then Count_Kind (P, Diplomat) + Count_Kind (P, Spy)
+             < 1 + Cities / 6
+           and then Rng.Chance (8)
+         then
+            for Q in 1 .. Last_Civ_Player loop
+               if Q /= P and then Is_Alive (Q)
+                 and then PR.Relations (Q) /= No_Contact
+                 and then (not PR.Embassy (Q) or else At_War (P, Q))
+               then
+                  return Unit_Prod (K);
+               end if;
+            end loop;
+         end if;
+      end;
+
       --  caravans: help a wonder elsewhere, or open trade routes
       if Can_Build_Unit (C, Caravan) and then not War
         and then Count_Kind (P, Caravan) < 1 + Cities / 3
@@ -2141,6 +2162,89 @@ package body AI is
       end loop;
    end Military_AI;
 
+   --  What a computer diplomat would do at city C (or None).
+   function Mission (U : Unit_Id; C : City_Id; A : out Spy_Action)
+     return Integer
+   is
+      P : constant Player_Index := G.Units (U).Owner;
+      Q : constant Player_Index := G.Cities (C).Owner;
+      PR : Player_Rec renames G.Players (P);
+   begin
+      A := Act_Investigate;
+      if Q /= Barbarian and then not PR.Embassy (Q) then
+         A := Act_Embassy;
+         return 50;
+      end if;
+      if At_War (P, Q) then
+         if not G.Cities (C).Buildings (Palace)
+           and then PR.Gold >= Incite_Cost (C) * 13 / 10
+         then
+            A := Act_Incite;
+            return 80;
+         end if;
+         if not G.Cities (C).Stolen (P) then
+            A := Act_Steal;
+            return 40;
+         end if;
+         A := Act_Sabotage;
+         return 20;
+      end if;
+      if PR.Aggression >= 1 and then PR.Attitude (Q) < 0
+        and then not G.Cities (C).Stolen (P)
+      then
+         A := Act_Steal;
+         return 25;
+      end if;
+      return -1;
+   end Mission;
+
+   procedure Diplomat_AI (U : Unit_Id) is
+      UR     : Unit_Rec renames G.Units (U);
+      Cont   : constant Natural := Continent_Of (UR.X, UR.Y);
+      Best   : City_Id := No_City;
+      Best_V : Integer := 0;
+      A      : Spy_Action;
+      S      : Path_Status;
+      pragma Unreferenced (S);
+   begin
+      for C in City_Index loop
+         if G.Cities (C).Alive and then G.Cities (C).Owner /= UR.Owner
+           and then Continent_Of (G.Cities (C).X, G.Cities (C).Y) = Cont
+           and then Explored (UR.Owner, G.Cities (C).X, G.Cities (C).Y)
+         then
+            declare
+               V : constant Integer :=
+                 Mission (U, C, A)
+                 - Dist (UR.X, UR.Y, G.Cities (C).X, G.Cities (C).Y);
+            begin
+               if V > Best_V then
+                  Best_V := V;
+                  Best := C;
+               end if;
+            end;
+         end if;
+      end loop;
+      if Best = No_City then
+         UR.Wait_Turns := UR.Wait_Turns + 1;
+         if UR.Wait_Turns > 30 then
+            Disband (U);
+         else
+            Fortify (U);
+         end if;
+         return;
+      end if;
+      UR.Wait_Turns := 0;
+      if Dist (UR.X, UR.Y, G.Cities (Best).X, G.Cities (Best).Y) > 1 then
+         S := Move_Towards (U, G.Cities (Best).X, G.Cities (Best).Y);
+      end if;
+      if G.Units (U).Alive and then G.Units (U).Moves > 0
+        and then Dist (UR.X, UR.Y, G.Cities (Best).X, G.Cities (Best).Y) <= 1
+        and then Mission (U, Best, A) > 0
+      then
+         Spy_Act (U, Best, A);
+      end if;
+   end Diplomat_AI;
+
    procedure Caravan_AI (U : Unit_Id) is
       UR     : Unit_Rec renames G.Units (U);
       P      : constant Player_Index := UR.Owner;
@@ -2237,6 +2341,8 @@ package body AI is
                Ship_AI (U);
             elsif G.Units (U).Kind = Caravan then
                Caravan_AI (U);
+            elsif G.Units (U).Kind in Diplomat | Spy then
+               Diplomat_AI (U);
             elsif G.Units (U).Kind = Explorer then
                if not Explore_Step (U) then
                   Disband (U);

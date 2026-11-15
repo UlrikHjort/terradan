@@ -251,6 +251,64 @@ package body UI_Dialogs is
       return Ok;
    end New_Game_Dialog;
 
+   function Diplomat_Dialog (U : Unit_Id; C : City_Id) return Natural is
+      D    : constant Gtk_Dialog := New_Dialog ("Your " & Unit_Name (U));
+      W    : Gtk_Widget;
+      R    : Gtk_Response_Type;
+      Odds : constant Natural := Spy_Odds (U, C);
+      Q    : constant Player_Index := G.Cities (C).Owner;
+      Any  : Boolean := False;
+      pragma Unreferenced (W);
+
+      procedure Offer (A : Spy_Action; Text : String) is
+      begin
+         if Can_Spy (U, C, A) then
+            W := D.Add_Button (Text, Gtk_Response_Type (Spy_Action'Pos (A)
+                                                         + 1));
+            Any := True;
+         end if;
+      end Offer;
+   begin
+      D.Get_Content_Area.Pack_Start (Make_Label
+        ("Your " & Unit_Name (U) & " has reached " & City_Name (C)
+         & " (" & Civ_Name (Q) & ", size " & Img (G.Cities (C).Size)
+         & "). What is the mission?" & NL & NL
+         & "Risky missions succeed about" & Natural'Image (Odds)
+         & "% of the time and anger the "
+         & Civ_Name (Q) & " (they may declare war)."
+         & (if G.Cities (C).Buildings (Palace)
+            then NL & "A capital cannot be incited to revolt." else "")),
+         False, False, 6);
+      D.Set_Default_Size (520, -1);
+      Offer (Act_Embassy, "Establish embassy");
+      Offer (Act_Investigate, "Investigate city");
+      Offer (Act_Steal, "Steal technology");
+      Offer (Act_Sabotage, "Sabotage");
+      if not G.Cities (C).Buildings (Palace) then
+         if Can_Spy (U, C, Act_Incite) then
+            Offer (Act_Incite, "Incite revolt ("
+                   & Img (Incite_Cost (C)) & " gold)");
+         else
+            D.Get_Content_Area.Pack_Start (Make_Label
+              ("Inciting a revolt would cost " & Img (Incite_Cost (C))
+               & " gold; you have " & Img (G.Players (Human).Gold) & "."),
+              False, False, 2);
+         end if;
+      end if;
+      if not Any then
+         D.Get_Content_Area.Pack_Start (Make_Label
+           ("There is nothing more to do here."), False, False, 2);
+      end if;
+      W := D.Add_Button ("Cancel", Gtk_Response_Cancel);
+      D.Show_All;
+      R := D.Run;
+      D.Destroy;
+      if R >= 1 and then R <= Spy_Action'Pos (Spy_Action'Last) + 1 then
+         return Natural (R);
+      end if;
+      return 0;
+   end Diplomat_Dialog;
+
    function Caravan_Dialog
      (U : Unit_Id; C : City_Id; Can_Route, Can_Wonder : Boolean)
       return Natural
@@ -1145,9 +1203,15 @@ package body UI_Dialogs is
          & "Their attitude towards you: <b>" & AI.Attitude_Word (Q, Human)
          & "</b>" & NL
          & "Cities " & Img (City_Count (Q)) & ", military " & Img (Strength (Q))
-         & " (yours " & Img (Strength (Human)) & "), techs "
-         & Img (Known_Count (Q)) & " (yours " & Img (Known_Count (Human))
-         & "), gold " & Img (G.Players (Q).Gold) & NL
+         & " (yours " & Img (Strength (Human)) & ")" & NL
+         & (if G.Players (Human).Embassy (Q) then
+              "Embassy: techs " & Img (Known_Count (Q)) & " (yours "
+              & Img (Known_Count (Human)) & "), gold "
+              & Img (G.Players (Q).Gold) & ", researching "
+              & (if G.Players (Q).Researching = No_Tech then "nothing"
+                 else Img (Tech_Table (G.Players (Q).Researching).Name))
+            else "<i>No embassy: send a Diplomat into one of their cities "
+              & "to learn their treasury and research.</i>") & NL
          & (if Busy then NL & "<i>They have nothing more to discuss this "
               & "turn.</i>" else ""), Markup => True), False, False, 6);
       if not Busy then
@@ -1502,7 +1566,10 @@ package body UI_Dialogs is
          & "  Shift+U  upgrade an obsolete unit (in a city, costs gold)" & NL
          & "  R on a road builds a railroad once you know Railroad" & NL
          & "  Shift+D  disband       C  centre map on unit" & NL
-         & "  E  caravan in a city: trade route / help wonder" & NL & NL
+         & "  E  caravan in a city: trade route / help wonder" & NL
+         & "  Move a Diplomat or Spy into a foreign city for missions:" & NL
+         & "     embassy, investigate, steal tech, sabotage, incite revolt"
+         & NL & NL
          & "<b>Other</b>" & NL
          & "  Enter  end turn        N  next unit" & NL
          & "  + / -  zoom            T  tax rates" & NL

@@ -29,6 +29,9 @@ package UI_Dialogs is
    --  Returns False if the player chose to quit.
    function New_Game_Dialog (Opt : out Setup.Game_Options) return Boolean;
 
+   --  Diplomat or spy at a foreign city: 0 = cancel, else action pos + 1.
+   function Diplomat_Dialog (U : Unit_Id; C : City_Id) return Natural;
+
    --  Caravan arrives in a city: 0 keep moving, 1 trade route, 2 wonder.
    function Caravan_Dialog
      (U : Unit_Id; C : City_Id; Can_Route, Can_Wonder : Boolean)

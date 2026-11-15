@@ -561,6 +561,16 @@ package body Render is
             Line (0.1, 0.6, 0.9, 0.6);
             Wheel (0.32, 0.75, 0.1);
             Wheel (0.7, 0.75, 0.1);
+         when Diplomat =>
+            Person (0.38);
+            Box (0.55, 0.5, 0.82, 0.68);              --  briefcase
+            Line (0.62, 0.5, 0.62, 0.44);
+            Line (0.75, 0.5, 0.75, 0.44);
+         when Spy =>
+            Person (0.45);
+            Box (0.28, 0.08, 0.62, 0.13);             --  hat brim
+            Box (0.35, 0.0, 0.55, 0.1);
+            Poly3 (0.3, 0.34, 0.6, 0.34, 0.45, 0.75);  --  cloak
          when Warriors =>
             Person (0.4);
             Line (0.55, 0.42, 0.72, 0.18, LW * 1.4);

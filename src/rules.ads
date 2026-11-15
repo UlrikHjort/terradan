@@ -79,6 +79,10 @@ package Rules is
                     No_Tech, False, 0, False, False),
       Caravan   => (To_Name ("Caravan"), "Cr", 0, 1, 1, 10, 1, 50,
                     Trade, False, 0, False, False),
+      Diplomat  => (To_Name ("Diplomat"), "Dp", 0, 1, 2, 10, 1, 30,
+                    Writing, False, 0, False, False),
+      Spy       => (To_Name ("Spy"), "Sp", 0, 1, 3, 10, 1, 30,
+                    Espionage, False, 0, False, False),
       Warriors  => (To_Name ("Warriors"), "Wa", 1, 1, 1, 10, 1, 10,
                     No_Tech, False, 0, False, True),
       Phalanx   => (To_Name ("Phalanx"), "Ph", 1, 2, 1, 10, 1, 20,
@@ -186,7 +190,8 @@ package Rules is
       Electronics       => (To_Name ("Electronics"), Electricity,
                             Industrialization),
       Space_Flight      => (To_Name ("Space Flight"), Electronics,
-                            Machine_Tools));
+                            Machine_Tools),
+      Espionage         => (To_Name ("Espionage"), Democracy, Economics));
 
    ------------------------------------------------------------------
    type Building_Info is record

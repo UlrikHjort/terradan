@@ -44,7 +44,7 @@ procedure Human_Main is
      (Found, Work, Moved_A, Attacked, Wars, Gotos, Explores, Upgrades,
       Loads, Routes, Wonders_Helped, Productions, Buys, Tiles, Revolutions,
       Trades, Gifts, Tributes, Ceasefires, Peaces, Saves, Questions,
-      Queued, Celebrations);
+      Queued, Celebrations, Missions);
    Count : array (Action) of Natural := (others => 0);
 
    ------------------------------------------------------------------
@@ -74,6 +74,21 @@ procedure Human_Main is
       end if;
       return 0;
    end Caravan_CB;
+
+   function Diplomat_CB (U : Unit_Id; C : City_Id) return Natural is
+   begin
+      for Try in 1 .. 10 loop
+         declare
+            A : constant Spy_Action := Spy_Action'Val (Roll (5));
+         begin
+            if Can_Spy (U, C, A) then
+               Count (Missions) := Count (Missions) + 1;
+               return Spy_Action'Pos (A) + 1;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Diplomat_CB;
 
    ------------------------------------------------------------------
    --  Invariants
@@ -333,6 +348,33 @@ procedure Human_Main is
             else
                Try_Move (U, Dir_DX (D), Dir_DY (D));
             end if;
+         when Diplomat | Spy =>
+            declare
+               Best : City_Id := No_City;
+               BD   : Natural := Natural'Last;
+            begin
+               for C in City_Index loop
+                  if G.Cities (C).Alive and then G.Cities (C).Owner /= Human
+                    and then Explored (Human, G.Cities (C).X, G.Cities (C).Y)
+                    and then Dist (UR.X, UR.Y, G.Cities (C).X,
+                                   G.Cities (C).Y) < BD
+                  then
+                     BD := Dist (UR.X, UR.Y, G.Cities (C).X, G.Cities (C).Y);
+                     Best := C;
+                  end if;
+               end loop;
+               if Best = No_City then
+                  Try_Move (U, Dir_DX (D), Dir_DY (D));
+               elsif BD <= 1 then
+                  Try_Move (U, Delta_X (UR.X, G.Cities (Best).X),
+                            G.Cities (Best).Y - UR.Y);
+               else
+                  UR.Order := Go_To;
+                  UR.Goto_X := G.Cities (Best).X;
+                  UR.Goto_Y := G.Cities (Best).Y;
+                  Do_Goto (U);
+               end if;
+            end;
          when Caravan =>
             --  head for a random city, or use the one we are in
             if City_At (UR.X, UR.Y) /= No_City and then Pct (50) then
@@ -461,6 +503,11 @@ procedure Human_Main is
          end if;
       end;
       --  make sure caravans and ships get exercised
+      if Pct (4) and then Can_Build_Unit (C, Diplomat) then
+         Set_Production (C, (Is_Unit => True, Unit => Diplomat,
+                             Building => Barracks));
+         return;
+      end if;
       if Pct (6) and then Can_Build_Unit (C, Caravan) then
          Set_Production (C, (Is_Unit => True, Unit => Caravan,
                              Building => Barracks));
@@ -700,6 +747,7 @@ begin
    Logic.Ask_Human := Ask_CB'Unrestricted_Access;
    Logic.Notify_Human := Notify_CB'Unrestricted_Access;
    Logic.Caravan_Choice := Caravan_CB'Unrestricted_Access;
+   Logic.Diplomat_Choice := Diplomat_CB'Unrestricted_Access;
    Game_Flow.Autosave_Enabled := False;
    if Ada.Command_Line.Argument_Count >= 5
      and then Ada.Command_Line.Argument (5) = "rich"

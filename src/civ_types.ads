@@ -32,7 +32,7 @@ package Civ_Types is
    subtype City_Index is City_Id range 1 .. Max_Cities;
 
    type Unit_Kind is
-     (Settlers, Explorer, Caravan, Warriors, Phalanx, Archers, Horsemen, Legion,
+     (Settlers, Explorer, Caravan, Diplomat, Spy, Warriors, Phalanx, Archers, Horsemen, Legion,
       Chariot, Catapult, Pikemen, Knights, Musketeers, Cannon, Riflemen,
       Artillery, Trireme, Caravel, Frigate, Ironclad, Destroyer, Transport);
    subtype Ship_Kind is Unit_Kind range Trireme .. Transport;
@@ -48,7 +48,7 @@ package Civ_Types is
       Physics, Invention, Gunpowder, Magnetism, Metallurgy,
       Theory_Of_Gravity, Economics, Democracy, Conscription, Steam_Engine,
       Machine_Tools, Railroad, Electricity, Industrialization, Electronics,
-      Space_Flight);
+      Space_Flight, Espionage);
    subtype Real_Tech is Tech_Kind range Alphabet .. Tech_Kind'Last;
 
    type Building_Kind is
@@ -205,7 +205,8 @@ package Civ_Types is
       Relations     : Relation_Array := (others => No_Contact);
       Relation_Age  : Counter_Array := (others => 0);
       Attitude      : Attitude_Array := (others => 0);  --  -100 .. 100
-      Last_Contact  : Counter_Array := (others => 0);   --  turn of last
+      Last_Contact  : Counter_Array := (others => 0);
+      Embassy       : Flag_Array := (others => False);   --  turn of last
                                                         --  AI initiative
       Aggression    : Natural := 1;
       Explored      : Bool_Map := (others => (others => False));

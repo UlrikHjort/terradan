@@ -133,6 +133,11 @@ begin
    Put_Line ("combat: attacks" & Logic.Stat_Attacks'Image & " won"
      & Logic.Stat_Attack_Wins'Image & " city captures" & Logic.Stat_Captures'Image
      & " war declarations" & Logic.Stat_Wars'Image);
+   Put ("missions:");
+   for A in Logic.Spy_Action loop
+      Put (" " & Logic.Spy_Action'Image (A) & Logic.Stat_Missions (A)'Image);
+   end loop;
+   New_Line;
    Put_Line ("barbarian cities" & City_Count (Barbarian)'Image & " units" & Unit_Count (Barbarian)'Image);
    for C in City_Index loop
       if G.Cities (C).Alive and then G.Cities (C).Owner <= 2 then
