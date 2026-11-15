@@ -29,6 +29,7 @@ with Paths;
 with Sound;
 with Gtk.Check_Menu_Item; use Gtk.Check_Menu_Item;
 with Game_Flow;
+with AI;
 with Render;
 with UI_Dialogs;
 
@@ -1623,7 +1624,7 @@ package body UI is
    begin
       Gtk.Main.Init;
       Gtk_New (Win);
-      Win.Set_Title ("Ada Civilization");
+      Win.Set_Title ("Ada Empires");
       Win.Set_Default_Size (1360, 860);
       Win.On_Destroy (Quit_Window'Access);
       Win.On_Key_Press_Event (Key_Press'Access);
@@ -1741,7 +1742,12 @@ package body UI is
          declare
             Opt : Setup.Game_Options;
          begin
-            Opt.Seed := 77;
+            if Ada.Environment_Variables.Exists ("CIV_TESTSEED") then
+               Opt.Seed := Integer'Value
+                 (Ada.Environment_Variables.Value ("CIV_TESTSEED"));
+            else
+               Opt.Seed := 77;
+            end if;
             if Ada.Environment_Variables.Exists ("CIV_TESTSMALL") then
                Opt.Size := Setup.Small;
             end if;
@@ -1759,37 +1765,54 @@ package body UI is
             end if;
          end loop;
          if Ada.Environment_Variables.Exists ("CIV_TESTDIALOG") then
-            --  found a city, let the world develop, then show a dialog
-            for U in Unit_Index loop
-               if G.Units (U).Alive and then G.Units (U).Owner = Human
-                 and then G.Units (U).Kind = Settlers
-               then
-                  Found_City (U);
-                  exit;
-               end if;
-            end loop;
-            Logic.Ask_Human := null;      --  no questions while fast-forwarding
-            for T in 1 .. 60 loop
+            declare
+               Test_Turns : constant Natural :=
+                 (if Ada.Environment_Variables.Exists ("CIV_TESTTURNS")
+                  then Natural'Value
+                    (Ada.Environment_Variables.Value ("CIV_TESTTURNS"))
+                  else 60);
+            begin
+               --  found a city, let the world develop, then show a dialog
                for U in Unit_Index loop
                   if G.Units (U).Alive and then G.Units (U).Owner = Human
                     and then G.Units (U).Kind = Settlers
                   then
-                     G.Units (U).Order := Auto_Work;
+                     Found_City (U);
+                     exit;
                   end if;
                end loop;
-               Game_Flow.End_Human_Turn;
-               if G.Players (Human).Researching = No_Tech then
-                  G.Players (Human).Researching := Bronze_Working;
-                  for Tc in Real_Tech loop
-                     if Can_Research (Human, Tc) then
-                        G.Players (Human).Researching := Tc;
+               Logic.Ask_Human := null;      --  no questions while fast-forwarding
+               for T in 1 .. Test_Turns loop
+                  if Ada.Environment_Variables.Exists ("CIV_TESTAI") then
+                     AI.Play_Turn (Human);   --  let the AI play us (screenshots)
+                  end if;
+                  for U in Unit_Index loop
+                     if G.Units (U).Alive and then G.Units (U).Owner = Human
+                       and then G.Units (U).Kind = Settlers
+                       and then not Ada.Environment_Variables.Exists
+                         ("CIV_TESTAI")
+                     then
+                        G.Units (U).Order := Auto_Work;
                      end if;
                   end loop;
+                  Game_Flow.End_Human_Turn;
+                  if G.Players (Human).Researching = No_Tech then
+                     G.Players (Human).Researching := Bronze_Working;
+                     for Tc in Real_Tech loop
+                        if Can_Research (Human, Tc) then
+                           G.Players (Human).Researching := Tc;
+                        end if;
+                     end loop;
+                  end if;
+               end loop;
+               Pending.Clear;
+               if Capital (Human) /= No_City then
+                  Center_On (G.Cities (Capital (Human)).X,
+                             G.Cities (Capital (Human)).Y);
                end if;
-            end loop;
-            Pending.Clear;
-            Logic.Ask_Human := Ask_CB'Access;
-            Timer := Glib.Main.Timeout_Add (800, Test_Dialog_Tick'Access);
+               Logic.Ask_Human := Ask_CB'Access;
+               Timer := Glib.Main.Timeout_Add (800, Test_Dialog_Tick'Access);
+            end;
          end if;
          Start_Human_Turn;
          Timer := Glib.Main.Timeout_Add

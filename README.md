@@ -1,8 +1,19 @@
-# Ada Civilization
+# Ada Empires
 
 A turn-based 4X strategy game in the spirit of the early-90s classics,
 written in Ada 2012 with GtkAda (Gtk3 + Cairo). Graphics are deliberately
 simple; the focus is on gameplay.
+
+![The main map: cities, roads, units and the mini-map](docs/screenshots/map.png)
+
+| City screen | Technology tree |
+|---|---|
+| ![City screen with build queue](docs/screenshots/city.png) | ![Technology tree](docs/screenshots/tree.png) |
+
+![History graph of the known civilizations](docs/screenshots/history.png)
+
+This is an independent hobby project. It is not affiliated with or
+endorsed by the owners of any commercial strategy game.
 
 ## Build and run
 
@@ -138,5 +149,9 @@ save/load round trips every 40 turns:
 `render_test.gpr` renders the map (`render_main`) and all unit icons
 (`icons_main`) to PNGs without opening a window.
 For GUI smoke tests, `CIV_AUTOSTART=<ms>` starts a game directly and
-quits after the given time; `CIV_TESTDIALOG=city|research|civs` also
-plays 60 turns and opens that dialog.
+quits after the given time; `CIV_TESTDIALOG=city|research|civs|tree|history|demo`
+also plays 60 turns and opens that dialog (`none` opens nothing).
+`CIV_TESTTURNS=<n>` changes the number of turns, `CIV_TESTSEED=<n>` the
+map seed, and `CIV_TESTAI=1` lets the AI play your side meanwhile. The
+README screenshots were made with
+`CIV_TESTSEED=11 CIV_TESTTURNS=130 CIV_TESTAI=1 CIV_TESTDIALOG=city CIV_AUTOSTART=20000 ./civ`.

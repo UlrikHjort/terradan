@@ -87,7 +87,7 @@ package body Game_Flow is
    is
    begin
       Ada.Text_IO.Put_Line
-        (Ada.Text_IO.Standard_Error, "Ada Civilization: error in " & Who
+        (Ada.Text_IO.Standard_Error, "Ada Empires: error in " & Who
          & "'s turn: " & Ada.Exceptions.Exception_Information (E));
       Message (Human, "Internal error during the " & Who & " turn ("
                & Ada.Exceptions.Exception_Name (E) & ").");

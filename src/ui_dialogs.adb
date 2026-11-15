@@ -139,7 +139,7 @@ package body UI_Dialogs is
       Text : constant String := Ada.Exceptions.Exception_Information (E);
    begin
       Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
-                            "Ada Civilization internal error: " & Text);
+                            "Ada Empires internal error: " & Text);
       Message (Human, "Internal error: " & Ada.Exceptions.Exception_Name (E));
       if Popup and then Errors_Shown < 3 then
          Errors_Shown := Errors_Shown + 1;
